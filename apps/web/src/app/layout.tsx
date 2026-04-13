@@ -1,5 +1,6 @@
 import './globals.css'
 import { Inter } from 'next/font/google'
+import Nav from '@/components/Nav'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -19,10 +20,7 @@ export default function RootLayout({
         <div className="container">
           <header className="header">
             <h1>Phenol</h1>
-            <nav className="nav">
-              <a href="/login">Login</a>
-              <a href="/dashboard">Dashboard</a>
-            </nav>
+            <Nav />
           </header>
           <main className="main">
             {children}
