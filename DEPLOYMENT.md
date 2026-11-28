@@ -54,33 +54,38 @@ Until the workflow changes are pushed, `main` will block merges because the requ
 
 ## GitHub configuration required from a human
 
-Add these as repository secrets, with no values committed to the repository:
+Add these as repository secrets, or as secrets on the `production` environment, with no values committed to the repository:
 
 ```text
 CLOUDFLARE_API_TOKEN
 CLOUDFLARE_ACCOUNT_ID
 ```
 
-Add these as repository variables:
+Add these as repository variables, or as variables on the `production` environment:
 
 ```text
 CLOUDFLARE_PAGES_PROJECT
 CLOUDFLARE_PAGES_URL
+```
+
+When a real API hostname exists, add this as a repository variable, not only as a `production` environment variable:
+
+```text
 NEXT_PUBLIC_API_URL
 ```
 
 Notes:
 
 - `CLOUDFLARE_PAGES_PROJECT` is the existing Cloudflare Pages project name.
-- `CLOUDFLARE_PAGES_URL` is used only for the post-deploy `curl` check.
-- `NEXT_PUBLIC_API_URL` is baked into the static export at build time. Leave it unset until a real API hostname exists; the UI will fall back to `http://localhost:23001`.
+- `CLOUDFLARE_PAGES_URL` is used only for the post-deploy `curl` check. It may include `https://` or be a bare hostname.
+- `NEXT_PUBLIC_API_URL` is baked into the static export by the `ci` job, which does not use the `production` environment. An environment-only value is not visible there. Until a repository-level value is set, CI uses `https://api.example.invalid` so the public build never contains `http://localhost:23001`.
 - If Cloudflare secrets/variables are absent, deployment is skipped and CI still passes. To prove end-to-end deployment they must be configured.
 
 The Cloudflare API token needs Cloudflare Pages edit access for the account. Create it in Cloudflare, not in this repository.
 
 ## Deployment flow
 
-On push to `main`:
+On push to `main`, or on a manual run of `CI Required Checks` from `main`:
 
 1. `CI Required Checks` runs.
 2. The workflow uploads `apps/web/out` as `web-static`.
@@ -107,7 +112,7 @@ When usage justifies it, the intended next paid step is Neon Postgres plus a sma
 1. Commit the working-tree changes and open a PR; no Git-writing commands have been run by the agent.
 2. Confirm `CI Required Checks` passes on the PR.
 3. Merge the PR; strict up-to-date and conversation-resolution rules apply.
-4. Add the Cloudflare secrets/variables above if they are not already present.
+4. Add the Cloudflare secrets/variables above if they are not already present. Set `NEXT_PUBLIC_API_URL` at repository level once a real API hostname exists.
 5. Confirm the push to `main` deploys and that the public URL responds.
 
 ## Known repository conflicts
