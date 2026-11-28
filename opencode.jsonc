@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "ask" },
+
+    { "action": "shell", "resource": "pnpm build", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm typecheck", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm test", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm test *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm test:*", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm lint", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm lint *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm lint:*", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/types build", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/api test", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/api test *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/api test:*", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/web test", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/web test *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/web test:*", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/api exec eslint *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/api exec eslint:*", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm --filter @phenol/web exec next lint", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm exec prettier *", "effect": "allow" },
+    { "action": "shell", "resource": "pnpm exec prettier:*", "effect": "allow" },
+
+    { "action": "read", "resource": ".env", "effect": "deny" },
+    { "action": "read", "resource": ".env.local", "effect": "deny" },
+    { "action": "read", "resource": ".env.production", "effect": "deny" },
+    { "action": "read", "resource": "apps/api/.env", "effect": "deny" },
+
+    { "action": "shell", "resource": "pnpm install *", "effect": "deny" },
+    { "action": "shell", "resource": "pnpm add *", "effect": "deny" },
+    { "action": "shell", "resource": "git add *", "effect": "deny" },
+    { "action": "shell", "resource": "git commit *", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git checkout *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset *", "effect": "deny" },
+    { "action": "shell", "resource": "terraform apply *", "effect": "deny" },
+    { "action": "shell", "resource": "./scripts/deploy.sh *", "effect": "deny" }
+  ]
+}
