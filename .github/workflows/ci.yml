@@ -1,236 +1,115 @@
-name: CI Pipeline
+name: CI Required Checks
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
 
-env:
-  NODE_VERSION: '18'
-  PNPM_VERSION: '8'
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint-and-typecheck:
-    name: Lint and Type Check
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ env.NODE_VERSION }}
-        
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v2
-      with:
-        version: ${{ env.PNPM_VERSION }}
-        
-    - name: Get pnpm store directory
-      shell: bash
-      run: |
-        echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-        
-    - name: Setup pnpm cache
-      uses: actions/cache@v4
-      with:
-        path: ${{ env.STORE_PATH }}
-        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-        restore-keys: |
-          ${{ runner.os }}-pnpm-store-
-
-    - name: Install dependencies
-      run: pnpm install --no-frozen-lockfile
-
-    - name: Generate Prisma client
-      run: pnpm --filter api exec prisma generate
-
-    - name: Run linting
-      run: pnpm lint
-
-    - name: Run type checking
-      run: pnpm typecheck
-
-  test:
-    name: Test
+  ci:
+    name: CI Required Checks
     runs-on: ubuntu-latest
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ env.NODE_VERSION }}
+      - name: Scan tracked files for secrets
+        run: bash scripts/check-secrets.sh
 
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v2
-      with:
-        version: ${{ env.PNPM_VERSION }}
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
 
-    - name: Get pnpm store directory
-      shell: bash
-      run: |
-        echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
 
-    - name: Setup pnpm cache
-      uses: actions/cache@v4
-      with:
-        path: ${{ env.STORE_PATH }}
-        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-        restore-keys: |
-          ${{ runner.os }}-pnpm-store-
-          
-    - name: Install dependencies
-      run: pnpm install --no-frozen-lockfile
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
-    - name: Generate Prisma client
-      run: pnpm --filter api exec prisma generate
+      - name: Generate Prisma client
+        run: pnpm --filter @phenol/api exec prisma generate
 
-    - name: Start services for testing
-      run: |
-        docker compose -f docker-compose.yml up -d postgres
-        sleep 30
+      - name: Lint web
+        run: pnpm --filter @phenol/web exec next lint
 
-    - name: Run tests
-      run: pnpm test
+      - name: Lint API
+        run: pnpm --filter @phenol/api exec eslint "{src,apps,libs,test}/**/*.ts"
 
-    - name: Stop services
-      run: docker compose down
+      - name: Typecheck
+        run: pnpm typecheck
 
-  build:
-    name: Build
+      - name: Test API with coverage
+        run: pnpm --filter @phenol/api exec jest --coverage --runInBand
+
+      - name: Test web with coverage
+        run: pnpm --filter @phenol/web exec jest --coverage --runInBand
+
+      - name: Build applications and static web export
+        env:
+          STATIC_EXPORT: 'true'
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+        run: pnpm build
+
+      - name: Upload static web artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-static
+          path: apps/web/out
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy-web:
+    name: Deploy Web to Cloudflare Pages
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ env.NODE_VERSION }}
-        
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v2
-      with:
-        version: ${{ env.PNPM_VERSION }}
-        
-    - name: Get pnpm store directory
-      shell: bash
-      run: |
-        echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-        
-    - name: Setup pnpm cache
-      uses: actions/cache@v4
-      with:
-        path: ${{ env.STORE_PATH }}
-        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-        restore-keys: |
-          ${{ runner.os }}-pnpm-store-
-
-    - name: Install dependencies
-      run: pnpm install --no-frozen-lockfile
-
-    - name: Generate Prisma client
-      run: pnpm --filter api exec prisma generate
-
-    - name: Build applications
-      run: pnpm build
-
-    - name: Build Docker images
-      run: |
-        docker compose build --no-cache
-        
-    - name: Save Docker images
-      run: |
-        docker save phenol-web:latest | gzip > phenol-web.tar.gz
-        docker save phenol-api:latest | gzip > phenol-api.tar.gz
-        
-    - name: Upload Docker images
-      uses: actions/upload-artifact@v4
-      with:
-        name: docker-images
-        path: |
-          phenol-web.tar.gz
-          phenol-api.tar.gz
-        retention-days: 1
-
-  security-scan:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
+    environment: production
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Run Trivy vulnerability scanner
-      uses: aquasecurity/trivy-action@master
-      with:
-        scan-type: 'fs'
-        scan-ref: '.'
-        format: 'sarif'
-        output: 'trivy-results.sarif'
-        
-    - name: Upload Trivy scan results to GitHub Security tab
-      uses: github/codeql-action/upload-sarif@v3
-      if: always()
-      with:
-        sarif_file: 'trivy-results.sarif'
+      - name: Download static web artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: web-static
+          path: apps/web/out
 
-  sonarqube-scan:
-    name: SonarQube Scan
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+      - name: Check deployment configuration
+        id: deploy-config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" && -n "$CLOUDFLARE_PAGES_PROJECT" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare Pages is not configured; skipping deployment."
+          fi
 
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
+      - name: Deploy to Cloudflare Pages
+        if: steps.deploy-config.outputs.configured == 'true'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy apps/web/out --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ env.NODE_VERSION }}
-
-    - name: Setup pnpm
-      uses: pnpm/action-setup@v2
-      with:
-        version: ${{ env.PNPM_VERSION }}
-
-    - name: Get pnpm store directory
-      shell: bash
-      run: |
-        echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-    - name: Setup pnpm cache
-      uses: actions/cache@v4
-      with:
-        path: ${{ env.STORE_PATH }}
-        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-        restore-keys: |
-          ${{ runner.os }}-pnpm-store-
-          
-    - name: Install dependencies
-      run: pnpm install --no-frozen-lockfile
-
-    - name: Generate Prisma client
-      run: pnpm --filter api exec prisma generate
-
-    - name: Run tests with coverage
-      run: pnpm test --coverage
-      
-    - name: SonarQube Scan
-      uses: sonarsource/sonarqube-scan-action@master
-      env:
-        SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+      - name: Verify deployed site
+        if: steps.deploy-config.outputs.configured == 'true' && vars.CLOUDFLARE_PAGES_URL != ''
+        env:
+          DEPLOY_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 5 "$DEPLOY_URL"

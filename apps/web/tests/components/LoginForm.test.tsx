@@ -1,29 +1,47 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import LoginPage from '../../src/app/login/page'
 
-// Mock Next.js router
-jest.mock('next/navigation', () => ({
-  useRouter: () => ({
-    push: jest.fn(),
-    refresh: jest.fn(),
-  }),
-}))
+jest.mock('next/navigation', () => {
+  const push = jest.fn()
+  return {
+    useRouter: () => ({ push, refresh: jest.fn() }),
+    __mockPush: push,
+  }
+})
 
-// Mock fetch API
-global.fetch = jest.fn()
+const mockPush = (jest.requireMock('next/navigation') as unknown as { __mockPush: jest.Mock })
+  .__mockPush
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:23001'
+const successfulResponse = {
+  ok: true,
+  json: () =>
+    Promise.resolve({
+      access_token: 'test-token',
+      user: {
+        id: '1',
+        email: 'test@example.com',
+        firstName: 'Test',
+        lastName: 'User',
+        role: 'CLINICIAN',
+      },
+    }),
+}
 
 describe('LoginForm', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    // Default mock response
-    ;(fetch as jest.Mock).mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({
-        access_token: 'test-token',
-        user: { id: '1', email: 'test@example.com', firstName: 'Test', lastName: 'User', role: 'CLINICIAN' }
-      })
-    })
+    localStorage.clear()
+    global.fetch = jest.fn().mockResolvedValue(successfulResponse)
   })
+
+  const fillCredentials = () => {
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'test@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'password123' },
+    })
+  }
 
   it('renders login form elements', () => {
     render(<LoginPage />)
@@ -34,46 +52,81 @@ describe('LoginForm', () => {
   })
 
   it('shows loading state during submission', async () => {
-    // Delay the fetch response so we can observe the loading state
-    ;(fetch as jest.Mock).mockImplementation(() => new Promise(resolve => {
-      setTimeout(() => resolve({
-        ok: true,
-        json: () => Promise.resolve({
-          access_token: 'test-token',
-          user: { id: '1', email: 'test@example.com', firstName: 'Test', lastName: 'User', role: 'CLINICIAN' }
-        })
-      }), 100)
-    }))
+    ;(fetch as jest.Mock).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve(successfulResponse), 100)
+        }),
+    )
 
     render(<LoginPage />)
 
-    const emailInput = screen.getByLabelText(/email/i)
-    const passwordInput = screen.getByLabelText(/password/i)
-    const submitButton = screen.getByRole('button', { name: /login/i })
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'test@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'password123' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /login/i }))
 
-    fireEvent.change(emailInput, { target: { value: 'test@example.com' } })
-    fireEvent.change(passwordInput, { target: { value: 'password123' } })
-    fireEvent.click(submitButton)
+    expect(screen.getByRole('button', { name: /logging in/i })).toBeDisabled()
 
-    // Check loading state immediately after clicking
-    expect(submitButton).toBeDisabled()
-    expect(submitButton).toHaveTextContent('Logging in...')
-
-    // Wait for the fetch to complete
     await waitFor(() => {
-      expect(submitButton).not.toBeDisabled()
-      expect(submitButton).toHaveTextContent('Login')
+      expect(screen.getByRole('button', { name: /^login$/i })).not.toBeDisabled()
     })
   })
 
   it('validates required fields', () => {
     render(<LoginPage />)
 
-    const submitButton = screen.getByRole('button', { name: /login/i })
-    fireEvent.click(submitButton)
-
-    // HTML5 validation should prevent submission
     expect(screen.getByLabelText(/email/i)).toBeRequired()
     expect(screen.getByLabelText(/password/i)).toBeRequired()
+  })
+
+  it('stores auth data and redirects on success', async () => {
+    render(<LoginPage />)
+
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'test@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'password123' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^login$/i }))
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/dashboard'))
+    expect(fetch).toHaveBeenCalledWith(
+      `${API_BASE_URL}/auth/login`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'test@example.com', password: 'password123' }),
+      }),
+    )
+    expect(localStorage.getItem('phenol_token')).toBe('test-token')
+    expect(localStorage.getItem('phenol_user')).toContain('test@example.com')
+  })
+
+  it('shows the API error message on failure', async () => {
+    ;(fetch as jest.Mock).mockResolvedValue({
+      ok: false,
+      json: () => Promise.resolve({ message: 'Invalid credentials' }),
+    })
+
+    render(<LoginPage />)
+    fillCredentials()
+    fireEvent.click(screen.getByRole('button', { name: /^login$/i }))
+
+    expect(await screen.findByText('Invalid credentials')).toBeInTheDocument()
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('falls back to a generic error when a non-Error is thrown', async () => {
+    ;(fetch as jest.Mock).mockRejectedValue('offline')
+
+    render(<LoginPage />)
+    fillCredentials()
+    fireEvent.click(screen.getByRole('button', { name: /^login$/i }))
+
+    expect(await screen.findByText('Login failed')).toBeInTheDocument()
   })
 })

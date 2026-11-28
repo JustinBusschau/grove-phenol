@@ -1,9 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getUser, isAuthenticated, logout } from '../../lib/auth'
 import axios from 'axios'
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:23001'
 
 export default function DashboardPage() {
   const [user, setUser] = useState<{ id: string; email: string; firstName: string; lastName: string; role: string } | null>(null)
@@ -11,20 +13,9 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const router = useRouter()
 
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.push('/login')
-      return
-    }
-
-    const userData = getUser()
-    setUser(userData)
-    fetchMedications()
-  }, [])
-
-  const fetchMedications = async () => {
+  const fetchMedications = useCallback(async () => {
     try {
-      const response = await axios.get(`${process.env.NEXT_PUBLIC_API_URL}/medications`, {
+      const response = await axios.get(`${API_BASE_URL}/medications`, {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('phenol_token')}`,
         },
@@ -37,7 +28,18 @@ export default function DashboardPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated()) {
+      router.push('/login')
+      return
+    }
+
+    const userData = getUser()
+    setUser(userData)
+    fetchMedications()
+  }, [router, fetchMedications])
 
   const handleLogout = () => {
     logout()
