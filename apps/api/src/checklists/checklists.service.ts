@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 
 @Injectable()
@@ -216,7 +217,7 @@ export class ChecklistsService {
         ...data,
         ipAddress: '127.0.0.1', // TODO: Get from request
         userAgent: 'Phenol API', // TODO: Get from request
-      },
-    } as any);
+      } as unknown as Prisma.AuditEventUncheckedCreateInput,
+    });
   }
 }

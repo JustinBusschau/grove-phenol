@@ -8,11 +8,21 @@ module.exports = {
     '^.+\\.ts$': 'ts-jest',
   },
   collectCoverageFrom: [
-    '**/*.(t|j)s',
-    '!**/*.d.ts',
-    '!**/node_modules/**',
-    '!**/dist/**',
+    'src/**/*.(t|j)s',
+    '!src/main.ts',
+    '!src/**/*.module.ts',
+    '!src/**/*.spec.ts',
+    '!src/**/*.test.ts',
+    '!src/**/*.d.ts',
   ],
   coverageDirectory: '../coverage',
+  coverageThreshold: {
+    global: {
+      branches: 70,
+      functions: 90,
+      lines: 90,
+      statements: 90,
+    },
+  },
   testTimeout: 10000,
 };

@@ -1,4 +1,8 @@
-'use client'
+export const dynamicParams = false
+
+export function generateStaticParams() {
+  return [{ id: 'placeholder' }]
+}
 
 export default function ChecklistDetailPage({ params }: { params: { id: string } }) {
   return (
