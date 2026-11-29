@@ -1,5 +1,12 @@
 import {
+  DEFAULT_LOGIN_RATE_LIMIT_MAX,
+  DEFAULT_LOGIN_RATE_LIMIT_WINDOW_MS,
+  DEFAULT_RATE_LIMIT_MAX,
+  DEFAULT_RATE_LIMIT_MAX_KEYS,
+  DEFAULT_RATE_LIMIT_WINDOW_MS,
   isProduction,
+  isSwaggerEnabled,
+  parsePositiveInteger,
   parseTrustProxyHops,
   validateEnvironment,
 } from './environment';
@@ -41,9 +48,179 @@ describe('parseTrustProxyHops', () => {
   });
 });
 
+describe('parsePositiveInteger', () => {
+  it('returns the fallback for missing, null or blank values', () => {
+    expect(parsePositiveInteger({}, 'RATE_LIMIT_MAX', 100, 1000)).toBe(100);
+    expect(
+      parsePositiveInteger(
+        { RATE_LIMIT_MAX: null },
+        'RATE_LIMIT_MAX',
+        100,
+        1000
+      )
+    ).toBe(100);
+    expect(
+      parsePositiveInteger(
+        { RATE_LIMIT_MAX: '  ' },
+        'RATE_LIMIT_MAX',
+        100,
+        1000
+      )
+    ).toBe(100);
+  });
+
+  it('accepts a positive integer', () => {
+    expect(
+      parsePositiveInteger(
+        { RATE_LIMIT_MAX: ' 25 ' },
+        'RATE_LIMIT_MAX',
+        100,
+        1000
+      )
+    ).toBe(25);
+  });
+
+  it('rejects non-positive and non-integer values', () => {
+    expect(() =>
+      parsePositiveInteger({ RATE_LIMIT_MAX: '0' }, 'RATE_LIMIT_MAX', 100, 1000)
+    ).toThrow('RATE_LIMIT_MAX must be a positive integer');
+    expect(() =>
+      parsePositiveInteger(
+        { RATE_LIMIT_MAX: '-1' },
+        'RATE_LIMIT_MAX',
+        100,
+        1000
+      )
+    ).toThrow('RATE_LIMIT_MAX must be a positive integer');
+    expect(() =>
+      parsePositiveInteger(
+        { RATE_LIMIT_MAX: '1.5' },
+        'RATE_LIMIT_MAX',
+        100,
+        1000
+      )
+    ).toThrow('RATE_LIMIT_MAX must be a positive integer');
+  });
+
+  it('rejects values above the configured maximum', () => {
+    expect(() =>
+      parsePositiveInteger(
+        { RATE_LIMIT_MAX: '1001' },
+        'RATE_LIMIT_MAX',
+        100,
+        1000
+      )
+    ).toThrow('RATE_LIMIT_MAX must not exceed 1000');
+  });
+});
+
+describe('isSwaggerEnabled', () => {
+  it('enables Swagger outside production by default', () => {
+    expect(isSwaggerEnabled({ NODE_ENV: 'development' })).toBe(true);
+    expect(isSwaggerEnabled({})).toBe(true);
+  });
+
+  it('disables Swagger in production by default', () => {
+    expect(isSwaggerEnabled({ NODE_ENV: 'production' })).toBe(false);
+  });
+
+  it('allows an explicit production opt-in', () => {
+    expect(
+      isSwaggerEnabled({
+        NODE_ENV: 'production',
+        ENABLE_SWAGGER_IN_PRODUCTION: 'true',
+      })
+    ).toBe(true);
+    expect(
+      isSwaggerEnabled({
+        NODE_ENV: 'production',
+        ENABLE_SWAGGER_IN_PRODUCTION: ' 1 ',
+      })
+    ).toBe(true);
+  });
+
+  it('does not enable Swagger for an unrecognised opt-in', () => {
+    expect(
+      isSwaggerEnabled({
+        NODE_ENV: 'production',
+        ENABLE_SWAGGER_IN_PRODUCTION: 'yes',
+      })
+    ).toBe(false);
+  });
+});
+
 describe('validateEnvironment', () => {
   it('returns the configuration when required values are present', () => {
     expect(validateEnvironment(validBase)).toBe(validBase);
+  });
+
+  it('uses safe rate-limit defaults when no values are configured', () => {
+    expect(
+      parsePositiveInteger({}, 'RATE_LIMIT_MAX', DEFAULT_RATE_LIMIT_MAX, 10_000)
+    ).toBe(DEFAULT_RATE_LIMIT_MAX);
+    expect(
+      parsePositiveInteger(
+        {},
+        'RATE_LIMIT_WINDOW_MS',
+        DEFAULT_RATE_LIMIT_WINDOW_MS,
+        86_400_000
+      )
+    ).toBe(DEFAULT_RATE_LIMIT_WINDOW_MS);
+    expect(
+      parsePositiveInteger(
+        {},
+        'LOGIN_RATE_LIMIT_MAX',
+        DEFAULT_LOGIN_RATE_LIMIT_MAX,
+        10_000
+      )
+    ).toBe(DEFAULT_LOGIN_RATE_LIMIT_MAX);
+    expect(
+      parsePositiveInteger(
+        {},
+        'LOGIN_RATE_LIMIT_WINDOW_MS',
+        DEFAULT_LOGIN_RATE_LIMIT_WINDOW_MS,
+        86_400_000
+      )
+    ).toBe(DEFAULT_LOGIN_RATE_LIMIT_WINDOW_MS);
+    expect(
+      parsePositiveInteger(
+        {},
+        'RATE_LIMIT_MAX_KEYS',
+        DEFAULT_RATE_LIMIT_MAX_KEYS,
+        100_000
+      )
+    ).toBe(DEFAULT_RATE_LIMIT_MAX_KEYS);
+  });
+
+  it('accepts valid rate-limit configuration', () => {
+    const config = {
+      ...validBase,
+      RATE_LIMIT_WINDOW_MS: '1000',
+      RATE_LIMIT_MAX: '5',
+      LOGIN_RATE_LIMIT_WINDOW_MS: '60000',
+      LOGIN_RATE_LIMIT_MAX: '2',
+      RATE_LIMIT_MAX_KEYS: '50',
+    };
+
+    expect(validateEnvironment(config)).toBe(config);
+  });
+
+  it.each([
+    ['RATE_LIMIT_MAX', '0', 'RATE_LIMIT_MAX must be a positive integer'],
+    [
+      'LOGIN_RATE_LIMIT_WINDOW_MS',
+      '1.5',
+      'LOGIN_RATE_LIMIT_WINDOW_MS must be a positive integer',
+    ],
+    [
+      'RATE_LIMIT_MAX_KEYS',
+      '100001',
+      'RATE_LIMIT_MAX_KEYS must not exceed 100000',
+    ],
+  ])('rejects invalid %s', (name, value, message) => {
+    expect(() => validateEnvironment({ ...validBase, [name]: value })).toThrow(
+      message
+    );
   });
 
   it('rejects missing required values', () => {

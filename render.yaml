@@ -42,6 +42,18 @@ services:
         sync: false
       - key: NODE_ENV
         value: production
-      # Render adds one trusted proxy hop; audit IPs use Express req.ip.
+      # Render adds one trusted proxy hop; audit and rate-limit IPs use Express req.ip.
       - key: TRUST_PROXY_HOPS
         value: '1'
+      - key: RATE_LIMIT_WINDOW_MS
+        value: '60000'
+      - key: RATE_LIMIT_MAX
+        value: '100'
+      - key: LOGIN_RATE_LIMIT_WINDOW_MS
+        value: '900000'
+      - key: LOGIN_RATE_LIMIT_MAX
+        value: '10'
+      - key: RATE_LIMIT_MAX_KEYS
+        value: '10000'
+      - key: ENABLE_SWAGGER_IN_PRODUCTION
+        value: 'false'

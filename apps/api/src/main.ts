@@ -4,7 +4,7 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { Logger } from '@nestjs/common';
-import { parseTrustProxyHops } from './config/environment';
+import { isSwaggerEnabled, parseTrustProxyHops } from './config/environment';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -40,20 +40,29 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // Swagger documentation
-  const config = new DocumentBuilder()
-    .setTitle('Phenol API')
-    .setDescription('Medication management and infusion process checklists')
-    .setVersion('1.0.0')
-    .addTag('auth')
-    .addTag('users')
-    .addTag('medications')
-    .addTag('checklists')
-    .addBearerAuth()
-    .build();
+  // Swagger is a development convenience; production must opt in explicitly.
+  const swaggerEnabled = isSwaggerEnabled({
+    NODE_ENV: configService.get<string>('NODE_ENV'),
+    ENABLE_SWAGGER_IN_PRODUCTION: configService.get<string>(
+      'ENABLE_SWAGGER_IN_PRODUCTION'
+    ),
+  });
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  if (swaggerEnabled) {
+    const config = new DocumentBuilder()
+      .setTitle('Phenol API')
+      .setDescription('Medication management and infusion process checklists')
+      .setVersion('1.0.0')
+      .addTag('auth')
+      .addTag('users')
+      .addTag('medications')
+      .addTag('checklists')
+      .addBearerAuth()
+      .build();
+
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = Number(
     configService.get('API_PORT') || configService.get('PORT') || 3001
@@ -63,7 +72,9 @@ async function bootstrap() {
   logger.log(`Application is running on: http://localhost:${port}`);
   logger.log(`Trust proxy hops: ${trustProxyHops}`);
   logger.log(
-    `API documentation available at: http://localhost:${port}/api/docs`
+    swaggerEnabled
+      ? `API documentation available at: http://localhost:${port}/api/docs`
+      : 'API documentation is disabled'
   );
 }
 
