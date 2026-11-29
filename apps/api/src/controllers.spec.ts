@@ -5,7 +5,12 @@ import { MedicationsService } from './medications/medications.service';
 import { UsersController } from './users/users.controller';
 import { UsersService } from './users/users.service';
 
-const request = { user: { id: 'clinician-1', email: 'clinician@phenol.local', role: 'CLINICIAN' } };
+const actor = {
+  id: 'clinician-1',
+  email: 'clinician@phenol.local',
+  role: 'CLINICIAN',
+};
+const request = { user: actor };
 
 describe('ChecklistsController', () => {
   let service: jest.Mocked<ChecklistsService>;
@@ -33,23 +38,48 @@ describe('ChecklistsController', () => {
   });
 
   it('uses the authenticated clinician when creating a checklist', async () => {
-    const data = { patientId: 'patient-1', medicationId: 'med-1', notes: 'note' };
+    const data = {
+      patientId: 'PT-ABC123',
+      medicationId: 'med-1',
+      notes: 'note',
+    };
 
     await controller.create(data, request as never);
 
-    expect(service.create).toHaveBeenCalledWith({ ...data, clinicianId: 'clinician-1' });
+    expect(service.create).toHaveBeenCalledWith(data, actor);
   });
 
   it('delegates state transitions with the authenticated clinician', async () => {
     await controller.startChecklist('checklist-1', request as never);
-    await controller.completeStep('checklist-1', 'step-1', { notes: 'done' }, request as never);
+    await controller.completeStep(
+      'checklist-1',
+      'step-1',
+      { notes: 'done' },
+      request as never
+    );
     await controller.completeChecklist('checklist-1', request as never);
-    await controller.cancelChecklist('checklist-1', { reason: 'patient absent' }, request as never);
+    await controller.cancelChecklist(
+      'checklist-1',
+      { reason: 'patient absent' },
+      request as never
+    );
 
-    expect(service.startChecklist).toHaveBeenCalledWith('checklist-1', 'clinician-1');
-    expect(service.completeStep).toHaveBeenCalledWith('checklist-1', 'step-1', 'clinician-1', 'done');
-    expect(service.completeChecklist).toHaveBeenCalledWith('checklist-1', 'clinician-1');
-    expect(service.cancelChecklist).toHaveBeenCalledWith('checklist-1', 'clinician-1', 'patient absent');
+    expect(service.startChecklist).toHaveBeenCalledWith('checklist-1', actor);
+    expect(service.completeStep).toHaveBeenCalledWith(
+      'checklist-1',
+      'step-1',
+      actor,
+      'done'
+    );
+    expect(service.completeChecklist).toHaveBeenCalledWith(
+      'checklist-1',
+      actor
+    );
+    expect(service.cancelChecklist).toHaveBeenCalledWith(
+      'checklist-1',
+      actor,
+      'patient absent'
+    );
   });
 });
 
@@ -69,7 +99,11 @@ describe('MedicationsController', () => {
   });
 
   it('delegates every medication operation', async () => {
-    const createData = { name: 'Immunoglobulin', concentration: '10g', unit: 'vial' };
+    const createData = {
+      name: 'Immunoglobulin',
+      concentration: '10g',
+      unit: 'vial',
+    };
     const updateData = { isActive: false };
 
     await controller.findAll();
@@ -89,7 +123,9 @@ describe('MedicationsController', () => {
 describe('UsersController', () => {
   it('returns the users service result', async () => {
     const users = [{ id: '1' }];
-    const service = { findAll: jest.fn().mockResolvedValue(users) } as unknown as UsersService;
+    const service = {
+      findAll: jest.fn().mockResolvedValue(users),
+    } as unknown as UsersService;
     const controller = new UsersController(service);
 
     await expect(controller.findAll()).resolves.toEqual(users);

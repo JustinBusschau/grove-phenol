@@ -119,7 +119,7 @@ The pending change set addresses the blockers for this thin slice:
 
 Known limitations of this slice:
 
-- Audit events, clinical state transitions and checklist actor identity are unfinished. Those routes are not registered in production yet, so they are deferred until the workflow API is deliberately exposed.
+- Audit metadata and atomic audit writes remain unfinished. Checklist state transitions, ownership and actor identity are now enforced in `ChecklistsService`, but those routes are not registered in production yet and remain deferred until the workflow API is deliberately exposed.
 - Patient identity is represented only by an opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`; names, dates of birth and other identifying values are rejected by `CreateChecklistDto`.
 - Render Free sleeps after 15 idle minutes and is not suitable as a production clinical host.
 

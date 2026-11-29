@@ -50,10 +50,7 @@ export class ChecklistsController {
     @Body() data: CreateChecklistDto,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.checklistsService.create({
-      ...data,
-      clinicianId: req.user.id,
-    });
+    return this.checklistsService.create(data, req.user);
   }
 
   @Put(':id/start')
@@ -65,7 +62,7 @@ export class ChecklistsController {
     @Param('id') id: string,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.checklistsService.startChecklist(id, req.user.id);
+    return this.checklistsService.startChecklist(id, req.user);
   }
 
   @Put(':id/steps/:stepId/complete')
@@ -82,7 +79,7 @@ export class ChecklistsController {
     return this.checklistsService.completeStep(
       checklistId,
       stepId,
-      req.user.id,
+      req.user,
       data.notes
     );
   }
@@ -99,7 +96,7 @@ export class ChecklistsController {
     @Param('id') id: string,
     @Request() req: AuthenticatedRequest
   ) {
-    return this.checklistsService.completeChecklist(id, req.user.id);
+    return this.checklistsService.completeChecklist(id, req.user);
   }
 
   @Put(':id/cancel')
@@ -111,6 +108,6 @@ export class ChecklistsController {
     @Body() data: { reason?: string },
     @Request() req: AuthenticatedRequest
   ) {
-    return this.checklistsService.cancelChecklist(id, req.user.id, data.reason);
+    return this.checklistsService.cancelChecklist(id, req.user, data.reason);
   }
 }

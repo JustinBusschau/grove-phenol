@@ -1,6 +1,39 @@
-import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ChecklistStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
+import { AuthenticatedUser } from '../auth/types';
+
+const ALLOWED_TRANSITIONS: Record<ChecklistStatus, readonly ChecklistStatus[]> =
+  {
+    [ChecklistStatus.DRAFT]: [
+      ChecklistStatus.ACTIVE,
+      ChecklistStatus.CANCELLED,
+    ],
+    [ChecklistStatus.ACTIVE]: [
+      ChecklistStatus.COMPLETED,
+      ChecklistStatus.CANCELLED,
+    ],
+    [ChecklistStatus.COMPLETED]: [],
+    [ChecklistStatus.CANCELLED]: [],
+  };
+
+export interface CreateChecklistData {
+  patientId: string;
+  medicationId?: string;
+  notes?: string;
+}
+
+interface ChecklistState {
+  id: string;
+  status: ChecklistStatus;
+  clinicianId: string;
+}
 
 @Injectable()
 export class ChecklistsService {
@@ -59,13 +92,9 @@ export class ChecklistsService {
     });
   }
 
-  async create(data: {
-    patientId: string;
-    clinicianId: string;
-    medicationId?: string;
-    notes?: string;
-  }) {
-    // Get template steps
+  async create(data: CreateChecklistData, actor: AuthenticatedUser) {
+    const clinicianId = actor.id;
+
     const templateSteps = await this.prisma.checklistStep.findMany({
       where: { checklistId: null },
       orderBy: { order: 'asc' },
@@ -74,13 +103,20 @@ export class ChecklistsService {
     const checklist = await this.prisma.infusionChecklist.create({
       data: {
         ...data,
-        status: 'DRAFT',
+        clinicianId,
+        status: ChecklistStatus.DRAFT,
         steps: {
-          create: templateSteps.map((step: { title: string; description: string | null; order: number }) => ({
-            title: step.title,
-            description: step.description,
-            order: step.order,
-          })),
+          create: templateSteps.map(
+            (step: {
+              title: string;
+              description: string | null;
+              order: number;
+            }) => ({
+              title: step.title,
+              description: step.description,
+              order: step.order,
+            })
+          ),
         },
       },
       include: {
@@ -90,9 +126,8 @@ export class ChecklistsService {
       },
     });
 
-    // Create audit event
     await this.createAuditEvent({
-      userId: data.clinicianId,
+      userId: clinicianId,
       action: 'CREATE_CHECKLIST',
       resourceType: 'InfusionChecklist',
       resourceId: checklist.id,
@@ -102,39 +137,70 @@ export class ChecklistsService {
     return checklist;
   }
 
-  async startChecklist(id: string, userId: string) {
-    const checklist = await this.prisma.infusionChecklist.update({
+  async startChecklist(id: string, actor: AuthenticatedUser) {
+    const checklist = await this.loadActionableChecklist(id, actor);
+    this.assertTransition(checklist.status, ChecklistStatus.ACTIVE);
+
+    const updated = await this.prisma.infusionChecklist.update({
       where: { id },
       data: {
-        status: 'ACTIVE',
+        status: ChecklistStatus.ACTIVE,
         startedAt: new Date(),
       },
     });
 
     await this.createAuditEvent({
-      userId,
+      userId: actor.id,
       action: 'START_CHECKLIST',
       resourceType: 'InfusionChecklist',
       resourceId: id,
-      newValues: { status: 'ACTIVE', startedAt: checklist.startedAt },
+      newValues: {
+        status: ChecklistStatus.ACTIVE,
+        startedAt: updated.startedAt,
+      },
     });
 
-    return checklist;
+    return updated;
   }
 
-  async completeStep(checklistId: string, stepId: string, userId: string, notes?: string) {
-    const step = await this.prisma.checklistStep.update({
+  async completeStep(
+    checklistId: string,
+    stepId: string,
+    actor: AuthenticatedUser,
+    notes?: string
+  ) {
+    const checklist = await this.loadActionableChecklist(checklistId, actor);
+    if (checklist.status !== ChecklistStatus.ACTIVE) {
+      throw new ConflictException(
+        'Steps can only be completed on an active checklist'
+      );
+    }
+
+    const step = await this.prisma.checklistStep.findFirst({
+      where: { id: stepId, checklistId },
+      select: { id: true, isCompleted: true },
+    });
+    if (!step) {
+      throw new NotFoundException(
+        `Step ${stepId} was not found on checklist ${checklistId}`
+      );
+    }
+    if (step.isCompleted) {
+      throw new ConflictException(`Step ${stepId} is already completed`);
+    }
+
+    const updated = await this.prisma.checklistStep.update({
       where: { id: stepId },
       data: {
         isCompleted: true,
         completedAt: new Date(),
-        completedBy: userId,
+        completedBy: actor.id,
         notes,
       },
     });
 
     await this.createAuditEvent({
-      userId,
+      userId: actor.id,
       action: 'COMPLETE_STEP',
       resourceType: 'ChecklistStep',
       resourceId: stepId,
@@ -142,16 +208,18 @@ export class ChecklistsService {
       checklistStepId: stepId,
       newValues: {
         isCompleted: true,
-        completedAt: step.completedAt,
-        completedBy: userId,
+        completedAt: updated.completedAt,
+        completedBy: actor.id,
       },
     });
 
-    return step;
+    return updated;
   }
 
-  async completeChecklist(id: string, userId: string) {
-    // Verify all steps are completed
+  async completeChecklist(id: string, actor: AuthenticatedUser) {
+    const checklist = await this.loadActionableChecklist(id, actor);
+    this.assertTransition(checklist.status, ChecklistStatus.COMPLETED);
+
     const incompleteSteps = await this.prisma.checklistStep.count({
       where: {
         checklistId: id,
@@ -160,46 +228,87 @@ export class ChecklistsService {
     });
 
     if (incompleteSteps > 0) {
-      throw new Error('Cannot complete checklist with incomplete steps');
+      throw new BadRequestException(
+        'Cannot complete checklist with incomplete steps'
+      );
     }
 
-    const checklist = await this.prisma.infusionChecklist.update({
+    const updated = await this.prisma.infusionChecklist.update({
       where: { id },
       data: {
-        status: 'COMPLETED',
+        status: ChecklistStatus.COMPLETED,
         completedAt: new Date(),
       },
     });
 
     await this.createAuditEvent({
-      userId,
+      userId: actor.id,
       action: 'COMPLETE_CHECKLIST',
       resourceType: 'InfusionChecklist',
       resourceId: id,
-      newValues: { status: 'COMPLETED', completedAt: checklist.completedAt },
+      newValues: {
+        status: ChecklistStatus.COMPLETED,
+        completedAt: updated.completedAt,
+      },
     });
 
-    return checklist;
+    return updated;
   }
 
-  async cancelChecklist(id: string, userId: string, reason?: string) {
-    const checklist = await this.prisma.infusionChecklist.update({
+  async cancelChecklist(id: string, actor: AuthenticatedUser, reason?: string) {
+    const checklist = await this.loadActionableChecklist(id, actor);
+    this.assertTransition(checklist.status, ChecklistStatus.CANCELLED);
+
+    const updated = await this.prisma.infusionChecklist.update({
       where: { id },
       data: {
-        status: 'CANCELLED',
+        status: ChecklistStatus.CANCELLED,
         notes: reason,
       },
     });
 
     await this.createAuditEvent({
-      userId,
+      userId: actor.id,
       action: 'CANCEL_CHECKLIST',
       resourceType: 'InfusionChecklist',
       resourceId: id,
-      newValues: { status: 'CANCELLED', notes: reason },
+      newValues: {
+        status: ChecklistStatus.CANCELLED,
+        notes: reason,
+      },
     });
 
-    return checklist;
+    return updated;
+  }
+
+  private async loadActionableChecklist(
+    id: string,
+    actor: AuthenticatedUser
+  ): Promise<ChecklistState> {
+    const checklist = await this.prisma.infusionChecklist.findUnique({
+      where: { id },
+      select: { id: true, status: true, clinicianId: true },
+    });
+
+    if (!checklist) {
+      throw new NotFoundException(`Checklist ${id} was not found`);
+    }
+
+    if (actor.role !== 'ADMIN' && checklist.clinicianId !== actor.id) {
+      throw new ForbiddenException(
+        'You cannot act on a checklist owned by another clinician'
+      );
+    }
+
+    return checklist as ChecklistState;
+  }
+
+  private assertTransition(from: ChecklistStatus, to: ChecklistStatus): void {
+    if (!ALLOWED_TRANSITIONS[from].includes(to)) {
+      throw new ConflictException(
+        `Cannot change checklist from ${from} to ${to}`
+      );
+    }
   }
 
   private async createAuditEvent(data: {
@@ -215,8 +324,8 @@ export class ChecklistsService {
     return this.prisma.auditEvent.create({
       data: {
         ...data,
-        ipAddress: '127.0.0.1', // TODO: Get from request
-        userAgent: 'Phenol API', // TODO: Get from request
+        ipAddress: '127.0.0.1',
+        userAgent: 'Phenol API',
       } as unknown as Prisma.AuditEventUncheckedCreateInput,
     });
   }
