@@ -1,9 +1,9 @@
-import { 
-  Controller, 
-  Get, 
-  Post, 
-  Put, 
-  Param, 
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
   Body,
   UseGuards,
   Request,
@@ -13,14 +13,8 @@ import { ChecklistsService } from './checklists.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
-
-interface AuthenticatedRequest {
-  user: {
-    id: string;
-    email: string;
-    role: string;
-  };
-}
+import { AuthenticatedRequest } from '../auth/types';
+import { CreateChecklistDto } from './dto/create-checklist.dto';
 
 @ApiTags('checklists')
 @Controller('checklists')
@@ -31,7 +25,10 @@ export class ChecklistsController {
   @Get()
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Get all infusion checklists' })
-  @ApiResponse({ status: 200, description: 'Checklists retrieved successfully' })
+  @ApiResponse({
+    status: 200,
+    description: 'Checklists retrieved successfully',
+  })
   async findAll() {
     return this.checklistsService.findAll();
   }
@@ -49,11 +46,10 @@ export class ChecklistsController {
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Create new infusion checklist' })
   @ApiResponse({ status: 201, description: 'Checklist created successfully' })
-  async create(@Body() data: {
-    patientId: string;
-    medicationId?: string;
-    notes?: string;
-  }, @Request() req: AuthenticatedRequest) {
+  async create(
+    @Body() data: CreateChecklistDto,
+    @Request() req: AuthenticatedRequest
+  ) {
     return this.checklistsService.create({
       ...data,
       clinicianId: req.user.id,
@@ -65,7 +61,10 @@ export class ChecklistsController {
   @ApiOperation({ summary: 'Start infusion checklist' })
   @ApiResponse({ status: 200, description: 'Checklist started successfully' })
   @ApiResponse({ status: 404, description: 'Checklist not found' })
-  async startChecklist(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
+  async startChecklist(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest
+  ) {
     return this.checklistsService.startChecklist(id, req.user.id);
   }
 
@@ -81,9 +80,9 @@ export class ChecklistsController {
     @Request() req: AuthenticatedRequest
   ) {
     return this.checklistsService.completeStep(
-      checklistId, 
-      stepId, 
-      req.user.id, 
+      checklistId,
+      stepId,
+      req.user.id,
       data.notes
     );
   }
@@ -92,8 +91,14 @@ export class ChecklistsController {
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Complete entire checklist' })
   @ApiResponse({ status: 200, description: 'Checklist completed successfully' })
-  @ApiResponse({ status: 400, description: 'Cannot complete checklist with incomplete steps' })
-  async completeChecklist(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
+  @ApiResponse({
+    status: 400,
+    description: 'Cannot complete checklist with incomplete steps',
+  })
+  async completeChecklist(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest
+  ) {
     return this.checklistsService.completeChecklist(id, req.user.id);
   }
 

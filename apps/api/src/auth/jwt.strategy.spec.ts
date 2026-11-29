@@ -17,7 +17,7 @@ describe('JwtStrategy', () => {
     };
 
     await expect(strategy.validate(payload)).resolves.toEqual({
-      userId: 'user-1',
+      id: 'user-1',
       email: 'clinician@phenol.local',
       role: 'CLINICIAN',
     });

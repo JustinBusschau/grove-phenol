@@ -120,9 +120,10 @@ The pending change set addresses the blockers for this thin slice:
 Known limitations of this slice:
 
 - Audit events, clinical state transitions and checklist actor identity are unfinished. Those routes are not registered in production yet, so they are deferred until the workflow API is deliberately exposed.
+- Patient identity is represented only by an opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`; names, dates of birth and other identifying values are rejected by `CreateChecklistDto`.
 - Render Free sleeps after 15 idle minutes and is not suitable as a production clinical host.
 
-The static web build has no live API to call yet. Once the API hostname is available, set `NEXT_PUBLIC_API_URL` as a repository variable and redeploy the web slice so the public JavaScript contains the real hostname.
+The static web build now targets the live API through the repository-level `NEXT_PUBLIC_API_URL` variable. The published `/login` and `/dashboard` chunks contain `https://phenol-api.onrender.com` and no longer contain the `http://localhost:23001` fallback.
 
 ## Completed setup
 
@@ -132,18 +133,27 @@ The static web build has no live API to call yet. Once the API hostname is avail
 4. The static MVP was deployed successfully from `main` and the public URL responds.
 5. The deploy workflow supports both push events and manual runs from `main`.
 
-## Next phase
+## Verified API/database slice
 
-The API/database slice is live at `https://phenol-api.onrender.com`. Liveness, readiness, database connectivity and CORS have been verified. Login verification is pending because Render Free cannot open a Shell and the one-time `initialDeployHook` produced no seed log lines; seeding has therefore been moved into the startup script. A human must:
+The API/database slice is live at `https://phenol-api.onrender.com` and the static web slice at `https://grove-phenol.pages.dev` targets it.
 
-1. Commit and push the working-tree changes; no Git-writing commands have been run by the agent.
-2. Confirm `CI Required Checks` passes on `main`.
-3. Confirm Render syncs and redeploys from `main`; watch the deploy log for `prisma migrate deploy`, `Starting database seeding...`, `Database seeding completed successfully!` and `Application is running on:`.
-4. Verify `POST /auth/login` for both seeded roles from the public web origin; confirm CORS still rejects other origins.
-5. Set repository-level `NEXT_PUBLIC_API_URL=https://phenol-api.onrender.com` and redeploy the static web slice.
-6. Update the board tickets with the live health, login and web-build evidence.
+Verified evidence:
 
-Do not describe login as operational to testers until steps 3 and 4 pass.
+- `GET /health/live` returns 200 with `status: alive`.
+- `GET /health/ready` and `GET /health` return 200 with database connectivity confirmed.
+- `POST /auth/login` succeeds for both seeded roles using the Render `BOOTSTRAP_*` credentials; Nest returns 201 by default for POST.
+- Invalid credentials return 401.
+- CORS returns the Pages origin for `https://grove-phenol.pages.dev` and no allow-origin header for unrelated origins, including POST preflight.
+- `/users`, `/medications` and `/checklists` return 404 in production, so no clinical workflow is claimed live.
+- Published web chunks contain the Render hostname and no localhost fallback.
+
+Because Render Free cannot open a Shell and the one-time `initialDeployHook` produced no seed log lines, seeding was moved into `apps/api/scripts/start.sh`. It runs idempotently at API startup with `NODE_ENV=production`.
+
+Remaining follow-ups:
+
+1. Record the live health, login and web-build evidence on the board tickets.
+2. Keep explicit deployment approval deferred until the workflow API and paid hosting decisions are made; see `PHENOL-122`.
+3. Move the API to paid always-on compute before any clinician pilot.
 
 ## Known repository conflicts
 

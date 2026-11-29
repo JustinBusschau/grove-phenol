@@ -32,3 +32,14 @@ export interface JwtPayload {
   iat: number;
   exp: number;
 }
+
+/** The user shape attached to every authenticated request. */
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+export interface AuthenticatedRequest {
+  user: AuthenticatedUser;
+}

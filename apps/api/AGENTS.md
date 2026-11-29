@@ -35,6 +35,7 @@ pnpm --filter @phenol/api lint                        # ESLint with --fix; revie
 
 - Controllers use `@UseGuards(JwtAuthGuard, RolesGuard)` and `@Roles('ADMIN', 'CLINICIAN')`; keep business logic in services.
 - Request bodies are validated by class-validator DTOs and the global `ValidationPipe`; keep DTOs in `dto/` directories.
+- Checklist `patientId` is an opaque internal reference matching `^PT-[A-Z0-9-]{6,32}$`; never accept names, dates of birth, NHS numbers or MRNs. `CreateChecklistDto` enforces this.
 - Persist explicit state transitions and audit events for checklist actions. Audit events currently use a placeholder IP address and user agent, so treat that as unfinished work.
 - `prisma:migrate` runs `prisma migrate dev`, not `migrate deploy`, and `.gitignore` ignores `prisma/migrations/`; raise this before using migrations in a deployment context.
 - The seed stores plaintext passwords until `scripts:hash-passwords` is run. Do not add real credentials to seed or test fixtures.
