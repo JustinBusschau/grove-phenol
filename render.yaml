@@ -42,3 +42,6 @@ services:
         sync: false
       - key: NODE_ENV
         value: production
+      # Render adds one trusted proxy hop; audit IPs use Express req.ip.
+      - key: TRUST_PROXY_HOPS
+        value: '1'

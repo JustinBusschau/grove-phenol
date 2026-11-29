@@ -11,6 +11,10 @@ const actor = {
   role: 'CLINICIAN',
 };
 const request = { user: actor };
+const audit = {
+  ipAddress: '198.51.100.20',
+  userAgent: 'Phenol web/1.0',
+};
 
 describe('ChecklistsController', () => {
   let service: jest.Mocked<ChecklistsService>;
@@ -44,40 +48,49 @@ describe('ChecklistsController', () => {
       notes: 'note',
     };
 
-    await controller.create(data, request as never);
+    await controller.create(data, request as never, audit);
 
-    expect(service.create).toHaveBeenCalledWith(data, actor);
+    expect(service.create).toHaveBeenCalledWith(data, actor, audit);
   });
 
   it('delegates state transitions with the authenticated clinician', async () => {
-    await controller.startChecklist('checklist-1', request as never);
+    await controller.startChecklist('checklist-1', request as never, audit);
     await controller.completeStep(
       'checklist-1',
       'step-1',
       { notes: 'done' },
-      request as never
+      request as never,
+      audit
     );
-    await controller.completeChecklist('checklist-1', request as never);
+    await controller.completeChecklist('checklist-1', request as never, audit);
     await controller.cancelChecklist(
       'checklist-1',
       { reason: 'patient absent' },
-      request as never
+      request as never,
+      audit
     );
 
-    expect(service.startChecklist).toHaveBeenCalledWith('checklist-1', actor);
+    expect(service.startChecklist).toHaveBeenCalledWith(
+      'checklist-1',
+      actor,
+      audit
+    );
     expect(service.completeStep).toHaveBeenCalledWith(
       'checklist-1',
       'step-1',
       actor,
+      audit,
       'done'
     );
     expect(service.completeChecklist).toHaveBeenCalledWith(
       'checklist-1',
-      actor
+      actor,
+      audit
     );
     expect(service.cancelChecklist).toHaveBeenCalledWith(
       'checklist-1',
       actor,
+      audit,
       'patient absent'
     );
   });

@@ -4,11 +4,18 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { Logger } from '@nestjs/common';
+import { parseTrustProxyHops } from './config/environment';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
+
+  // Audit IP addresses are only as trustworthy as this proxy configuration.
+  const trustProxyHops = parseTrustProxyHops({
+    TRUST_PROXY_HOPS: configService.get('TRUST_PROXY_HOPS'),
+  });
+  app.getHttpAdapter().getInstance().set('trust proxy', trustProxyHops);
 
   // Global validation pipe
   app.useGlobalPipes(
@@ -54,6 +61,7 @@ async function bootstrap() {
   await app.listen(port);
 
   logger.log(`Application is running on: http://localhost:${port}`);
+  logger.log(`Trust proxy hops: ${trustProxyHops}`);
   logger.log(
     `API documentation available at: http://localhost:${port}/api/docs`
   );

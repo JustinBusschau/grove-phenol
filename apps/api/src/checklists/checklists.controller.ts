@@ -14,6 +14,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AuthenticatedRequest } from '../auth/types';
+import { Audit, AuditContext } from '../common/audit/audit-context';
 import { CreateChecklistDto } from './dto/create-checklist.dto';
 
 @ApiTags('checklists')
@@ -48,9 +49,10 @@ export class ChecklistsController {
   @ApiResponse({ status: 201, description: 'Checklist created successfully' })
   async create(
     @Body() data: CreateChecklistDto,
-    @Request() req: AuthenticatedRequest
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
-    return this.checklistsService.create(data, req.user);
+    return this.checklistsService.create(data, req.user, audit);
   }
 
   @Put(':id/start')
@@ -60,9 +62,10 @@ export class ChecklistsController {
   @ApiResponse({ status: 404, description: 'Checklist not found' })
   async startChecklist(
     @Param('id') id: string,
-    @Request() req: AuthenticatedRequest
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
-    return this.checklistsService.startChecklist(id, req.user);
+    return this.checklistsService.startChecklist(id, req.user, audit);
   }
 
   @Put(':id/steps/:stepId/complete')
@@ -74,12 +77,14 @@ export class ChecklistsController {
     @Param('id') checklistId: string,
     @Param('stepId') stepId: string,
     @Body() data: { notes?: string },
-    @Request() req: AuthenticatedRequest
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
     return this.checklistsService.completeStep(
       checklistId,
       stepId,
       req.user,
+      audit,
       data.notes
     );
   }
@@ -94,9 +99,10 @@ export class ChecklistsController {
   })
   async completeChecklist(
     @Param('id') id: string,
-    @Request() req: AuthenticatedRequest
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
-    return this.checklistsService.completeChecklist(id, req.user);
+    return this.checklistsService.completeChecklist(id, req.user, audit);
   }
 
   @Put(':id/cancel')
@@ -106,8 +112,14 @@ export class ChecklistsController {
   async cancelChecklist(
     @Param('id') id: string,
     @Body() data: { reason?: string },
-    @Request() req: AuthenticatedRequest
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
-    return this.checklistsService.cancelChecklist(id, req.user, data.reason);
+    return this.checklistsService.cancelChecklist(
+      id,
+      req.user,
+      audit,
+      data.reason
+    );
   }
 }
