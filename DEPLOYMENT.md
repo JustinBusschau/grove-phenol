@@ -112,7 +112,7 @@ The pending change set addresses the blockers for this thin slice:
 - Startup validates `DATABASE_URL` and `JWT_SECRET`, rejects known placeholder secrets, and requires `WEB_URL` plus a long JWT secret in production.
 - JWT signing and verification share one configured secret through `JwtModule.registerAsync`; no code fallback remains.
 - The seed hashes passwords, takes production bootstrap credentials from environment variables, and skips sample medications/checklist steps in production.
-- `render.yaml` runs `prisma migrate deploy` at API startup and seeds once via `initialDeployHook`.
+- `render.yaml` runs `prisma migrate deploy` at API startup using Neon's direct connection, and seeds once via `initialDeployHook` over the pooled connection.
 - In production only the health and auth modules are registered; user, medication and checklist routes stay local-only.
 - `/health/ready` returns 503 on database failure without leaking raw database errors, while `/health/live` stays suitable for liveness checks.
 - Production CORS allows only `WEB_URL`; the Docker build context excludes local `.env` files.
@@ -138,8 +138,8 @@ The API/database change set is prepared but not yet live. A human must:
 
 1. Commit and push the working-tree changes; no Git-writing commands have been run by the agent.
 2. Confirm `CI Required Checks` passes on `main`.
-3. Create a Neon Free Postgres database and obtain its pooled `DATABASE_URL` with TLS.
-4. Create the Render Blueprint service from `render.yaml`, supplying `DATABASE_URL`, `WEB_URL`, bootstrap user emails/passwords and letting Render generate `JWT_SECRET`.
+3. Create a Neon Free Postgres database and copy **both** connection strings from the **Connect** dialog: the pooled string (host contains `-pooler`) becomes `DATABASE_URL`, and the direct string becomes `DATABASE_URL_UNPOOLED`. Both should include `sslmode=require`. Prisma migrations use the direct string; the running API uses the pooled string.
+4. Create the Render Blueprint service from `render.yaml`, supplying `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `WEB_URL`, bootstrap user emails/passwords and letting Render generate `JWT_SECRET`.
 5. Confirm the first deploy runs `prisma migrate deploy`, then the initial deploy hook seeds roles and both users.
 6. Verify `/health/live`, `/health/ready` and `POST /auth/login` for both seeded roles from the public web origin; confirm CORS rejects other origins.
 7. Set repository-level `NEXT_PUBLIC_API_URL` to the Render API hostname and redeploy the static web slice.
