@@ -155,6 +155,7 @@ Remaining follow-ups:
 1. Record the live health, login and web-build evidence on the board tickets.
 2. Keep explicit deployment approval deferred until the workflow API and paid hosting decisions are made; see `PHENOL-122`.
 3. Move the API to paid always-on compute before any clinician pilot.
+4. Complete the managed Neon backup/restore rehearsal from `BACKUP_RESTORE.md`; the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
 
 ## Known repository conflicts
 
