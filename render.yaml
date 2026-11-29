@@ -9,10 +9,9 @@ services:
     numInstances: 1
     dockerfilePath: ./infra/docker/Dockerfile.api
     dockerContext: .
-    # apps/api/scripts/start.sh migrates over the direct URL, then starts the API.
+    # apps/api/scripts/start.sh migrates over the direct URL, seeds, then starts the API.
     dockerCommand: sh ./scripts/start.sh
     healthCheckPath: /health/live
-    initialDeployHook: pnpm --filter @phenol/api exec prisma db seed
     buildFilter:
       paths:
         - apps/api/**
