@@ -1,14 +1,14 @@
-import { NestFactory } from '@nestjs/core'
-import { ValidationPipe } from '@nestjs/common'
-import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger'
-import { ConfigService } from '@nestjs/config'
-import { AppModule } from './app.module'
-import { Logger } from '@nestjs/common'
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
+import { AppModule } from './app.module';
+import { Logger } from '@nestjs/common';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule)
-  const configService = app.get(ConfigService)
-  const logger = new Logger('Bootstrap')
+  const app = await NestFactory.create(AppModule);
+  const configService = app.get(ConfigService);
+  const logger = new Logger('Bootstrap');
 
   // Global validation pipe
   app.useGlobalPipes(
@@ -16,19 +16,22 @@ async function bootstrap() {
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
-    }),
-  )
+    })
+  );
 
   // CORS configuration
+  const webUrl = configService.get<string>('WEB_URL');
+  const isProduction = configService.get<string>('NODE_ENV') === 'production';
+  const corsOrigins = isProduction
+    ? [webUrl as string]
+    : [webUrl, 'http://localhost:23000', 'http://localhost:3000'].filter(
+        (origin): origin is string => Boolean(origin)
+      );
+
   app.enableCors({
-    origin: [
-      configService.get('WEB_URL') || 'http://localhost:23000',
-      'http://localhost:23000',
-      'http://localhost:3000',
-      'http://localhost:23000',
-    ],
+    origin: corsOrigins,
     credentials: true,
-  })
+  });
 
   // Swagger documentation
   const config = new DocumentBuilder()
@@ -40,16 +43,20 @@ async function bootstrap() {
     .addTag('medications')
     .addTag('checklists')
     .addBearerAuth()
-    .build()
+    .build();
 
-  const document = SwaggerModule.createDocument(app, config)
-  SwaggerModule.setup('api/docs', app, document)
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup('api/docs', app, document);
 
-  const port = configService.get('API_PORT') || 3001
-  await app.listen(port)
+  const port = Number(
+    configService.get('API_PORT') || configService.get('PORT') || 3001
+  );
+  await app.listen(port);
 
-  logger.log(`Application is running on: http://localhost:${port}`)
-  logger.log(`API documentation available at: http://localhost:${port}/api/docs`)
+  logger.log(`Application is running on: http://localhost:${port}`);
+  logger.log(
+    `API documentation available at: http://localhost:${port}/api/docs`
+  );
 }
 
-bootstrap()
+bootstrap();

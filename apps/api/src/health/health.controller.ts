@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { PrismaService } from '../common/prisma/prisma.module';
 
@@ -11,7 +11,7 @@ export class HealthController {
   @ApiOperation({ summary: 'Health check endpoint' })
   async getHealth() {
     const dbStatus = await this.checkDatabase();
-    
+
     return {
       status: dbStatus.connected ? 'ok' : 'error',
       timestamp: new Date().toISOString(),
@@ -25,12 +25,22 @@ export class HealthController {
   @ApiOperation({ summary: 'Readiness check endpoint' })
   async getReadiness() {
     const dbStatus = await this.checkDatabase();
-    
+
+    if (!dbStatus.connected) {
+      throw new ServiceUnavailableException({
+        status: 'not_ready',
+        timestamp: new Date().toISOString(),
+        checks: {
+          database: false,
+        },
+      });
+    }
+
     return {
-      status: dbStatus.connected ? 'ready' : 'not_ready',
+      status: 'ready',
       timestamp: new Date().toISOString(),
       checks: {
-        database: dbStatus.connected,
+        database: true,
       },
     };
   }
@@ -44,15 +54,12 @@ export class HealthController {
     };
   }
 
-  private async checkDatabase(): Promise<{ connected: boolean; error?: string }> {
+  private async checkDatabase(): Promise<{ connected: boolean }> {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
       return { connected: true };
-    } catch (error) {
-      return { 
-        connected: false, 
-        error: error instanceof Error ? error.message : 'Unknown database error' 
-      };
+    } catch {
+      return { connected: false };
     }
   }
 }

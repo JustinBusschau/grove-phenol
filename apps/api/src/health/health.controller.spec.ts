@@ -1,3 +1,4 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { HealthController } from './health.controller';
 import { PrismaService } from '../common/prisma/prisma.module';
 
@@ -20,14 +21,13 @@ describe('HealthController', () => {
     expect(result.database).toEqual({ connected: true });
   });
 
-  it('reports error and the reason when the database check fails', async () => {
+  it('reports error without leaking the database error when the check fails', async () => {
     prisma.$queryRaw.mockRejectedValue(new Error('connection refused'));
 
     const result = await controller.getHealth();
 
     expect(result.status).toBe('error');
-    expect(result.database.connected).toBe(false);
-    expect(result.database.error).toBe('connection refused');
+    expect(result.database).toEqual({ connected: false });
   });
 
   it('reports readiness from the database check', async () => {
@@ -41,15 +41,18 @@ describe('HealthController', () => {
     });
   });
 
-  it('reports not_ready when the database check fails', async () => {
+  it('returns 503 when the database check fails', async () => {
     prisma.$queryRaw.mockRejectedValue(new Error('down'));
 
-    const result = await controller.getReadiness();
-
-    expect(result).toMatchObject({
-      status: 'not_ready',
-      checks: { database: false },
+    await expect(controller.getReadiness()).rejects.toMatchObject({
+      response: {
+        status: 'not_ready',
+        checks: { database: false },
+      },
     });
+    await expect(controller.getReadiness()).rejects.toBeInstanceOf(
+      ServiceUnavailableException
+    );
   });
 
   it('reports liveness without checking the database', () => {

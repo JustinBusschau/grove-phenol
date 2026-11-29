@@ -1,11 +1,62 @@
 import { PrismaClient, RoleName } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
+const isProduction = process.env.NODE_ENV === 'production';
 
-async function main() {
-  console.log('Starting database seeding...');
+interface BootstrapUser {
+  email: string;
+  firstName: string;
+  lastName: string;
+  password: string;
+}
 
-  // Create roles
+function requiredEnvironmentValue(name: string): string {
+  const value = process.env[name];
+  if (!value || value.trim().length === 0) {
+    throw new Error(`${name} must be set in production`);
+  }
+  return value;
+}
+
+function getBootstrapUsers(): {
+  admin: BootstrapUser;
+  clinician: BootstrapUser;
+} {
+  if (isProduction) {
+    return {
+      admin: {
+        email: requiredEnvironmentValue('BOOTSTRAP_ADMIN_EMAIL'),
+        firstName: 'System',
+        lastName: 'Administrator',
+        password: requiredEnvironmentValue('BOOTSTRAP_ADMIN_PASSWORD'),
+      },
+      clinician: {
+        email: requiredEnvironmentValue('BOOTSTRAP_CLINICIAN_EMAIL'),
+        firstName: 'Dr. Jane',
+        lastName: 'Smith',
+        password: requiredEnvironmentValue('BOOTSTRAP_CLINICIAN_PASSWORD'),
+      },
+    };
+  }
+
+  return {
+    admin: {
+      email: 'admin@phenol.local',
+      firstName: 'System',
+      lastName: 'Administrator',
+      password: 'admin123',
+    },
+    clinician: {
+      email: 'clinician@phenol.local',
+      firstName: 'Dr. Jane',
+      lastName: 'Smith',
+      password: 'clinician123',
+    },
+  };
+}
+
+async function seedRoles() {
   const adminRole = await prisma.role.upsert({
     where: { name: RoleName.ADMIN },
     update: {},
@@ -20,41 +71,55 @@ async function main() {
     update: {},
     create: {
       name: RoleName.CLINICIAN,
-      description: 'Healthcare professional who manages medications and checklists',
+      description:
+        'Healthcare professional who manages medications and checklists',
     },
   });
 
-  console.log('Roles created:', { adminRole, clinicianRole });
+  return { adminRole, clinicianRole };
+}
 
-  // Create admin user
-  const adminUser = await prisma.user.upsert({
-    where: { email: 'admin@phenol.local' },
-    update: {},
+async function seedUsers(adminRoleId: string, clinicianRoleId: string) {
+  const { admin, clinician } = getBootstrapUsers();
+  const [adminPasswordHash, clinicianPasswordHash] = await Promise.all([
+    bcrypt.hash(admin.password, 10),
+    bcrypt.hash(clinician.password, 10),
+  ]);
+
+  await prisma.user.upsert({
+    where: { email: admin.email },
+    update: {
+      firstName: admin.firstName,
+      lastName: admin.lastName,
+      roleId: adminRoleId,
+    },
     create: {
-      email: 'admin@phenol.local',
-      firstName: 'System',
-      lastName: 'Administrator',
-      password: 'admin123', // Will be hashed in auth service
-      roleId: adminRole.id,
+      email: admin.email,
+      firstName: admin.firstName,
+      lastName: admin.lastName,
+      password: adminPasswordHash,
+      roleId: adminRoleId,
     },
   });
 
-  // Create clinician user
-  const clinicianUser = await prisma.user.upsert({
-    where: { email: 'clinician@phenol.local' },
-    update: {},
+  await prisma.user.upsert({
+    where: { email: clinician.email },
+    update: {
+      firstName: clinician.firstName,
+      lastName: clinician.lastName,
+      roleId: clinicianRoleId,
+    },
     create: {
-      email: 'clinician@phenol.local',
-      firstName: 'Dr. Jane',
-      lastName: 'Smith',
-      password: 'clinician123', // Will be hashed in auth service
-      roleId: clinicianRole.id,
+      email: clinician.email,
+      firstName: clinician.firstName,
+      lastName: clinician.lastName,
+      password: clinicianPasswordHash,
+      roleId: clinicianRoleId,
     },
   });
+}
 
-  console.log('Users created:', { adminUser, clinicianUser });
-
-  // Create sample medications
+async function seedDevelopmentData() {
   const medications = [
     {
       name: 'Epinephrine',
@@ -82,30 +147,26 @@ async function main() {
     },
   ];
 
-  for (const med of medications) {
-    const existingMed = await prisma.medication.findFirst({
-      where: { name: med.name }
+  for (const medication of medications) {
+    const existing = await prisma.medication.findFirst({
+      where: { name: medication.name },
     });
-    
-    if (!existingMed) {
-      await prisma.medication.create({
-        data: med,
-      });
+    if (!existing) {
+      await prisma.medication.create({ data: medication });
     }
   }
 
-  console.log('Sample medications created');
-
-  // Create sample checklist steps template
   const checklistSteps = [
     {
       title: 'Verify Patient Identity',
-      description: 'Confirm patient name, date of birth, and medical record number',
+      description:
+        'Confirm patient name, date of birth, and medical record number',
       order: 1,
     },
     {
       title: 'Review Medication Order',
-      description: 'Verify medication, dose, route, and frequency against provider orders',
+      description:
+        'Verify medication, dose, route, and frequency against provider orders',
       order: 2,
     },
     {
@@ -151,27 +212,32 @@ async function main() {
   ];
 
   for (const step of checklistSteps) {
-    const existingStep = await prisma.checklistStep.findFirst({
-      where: { 
-        title: step.title,
-        checklistId: null,
-      }
+    const existing = await prisma.checklistStep.findFirst({
+      where: { title: step.title, checklistId: null },
     });
-    
-    if (!existingStep) {
-      await prisma.checklistStep.create({
-        data: step,
-      });
+    if (!existing) {
+      await prisma.checklistStep.create({ data: step });
     }
   }
+}
 
-  console.log('Checklist steps template created');
+async function main() {
+  console.log('Starting database seeding...');
+
+  const { adminRole, clinicianRole } = await seedRoles();
+  await seedUsers(adminRole.id, clinicianRole.id);
+
+  if (!isProduction) {
+    await seedDevelopmentData();
+    console.log('Development sample data created');
+  }
+
   console.log('Database seeding completed successfully!');
 }
 
 main()
-  .catch((e) => {
-    console.error('Error during seeding:', e);
+  .catch((error) => {
+    console.error('Error during seeding:', error);
     process.exit(1);
   })
   .finally(async () => {

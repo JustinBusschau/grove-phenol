@@ -33,17 +33,22 @@ pnpm install
 echo "Building shared packages..."
 pnpm --filter @phenol/types build
 
-# Copy environment file
+# Copy environment file and generate a local JWT secret
 if [ ! -f .env ]; then
     echo "Creating .env file from template..."
     cp .env.example .env
-    echo "Please update .env with your configuration."
+    node -e "const fs=require('fs');const p='.env';const s=require('crypto').randomBytes(48).toString('base64');fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace(/^JWT_SECRET=.*$/m,'JWT_SECRET=\"'+s+'\"'))"
+    echo "Generated a local JWT_SECRET. Update any other .env values you need."
 fi
+
+# Export the root .env so Prisma CLI commands can read DATABASE_URL
+set -a
+. ./.env
+set +a
 
 # Start Docker services
 echo "Starting Docker services..."
-cd infra/docker
-docker-compose up -d postgres
+docker compose -f docker-compose.dev.yml up -d postgres
 
 # Wait for PostgreSQL to be ready
 echo "Waiting for PostgreSQL to be ready..."
@@ -51,19 +56,17 @@ sleep 10
 
 # Run database migrations
 echo "Running database migrations..."
-cd ../../
 pnpm --filter @phenol/api prisma:migrate
 
 # Seed database with initial data
 echo "Seeding database..."
-cd apps/api
-npx prisma db seed || echo "Seed script not found, skipping..."
+pnpm --filter @phenol/api prisma:seed
 
 echo "Setup complete!"
 echo ""
 echo "Next steps:"
-echo "1. Update .env file with your configuration"
-echo "2. Start the development environment: cd infra/docker && docker-compose up"
-echo "3. Visit http://localhost:3000 for the frontend"
-echo "4. Visit http://localhost:3001/api/docs for the API documentation"
-echo "5. Visit http://localhost:9000 for SonarQube (admin/admin)"
+echo "1. Update .env file with any configuration you still need"
+echo "2. Start the development environment: docker compose -f docker-compose.dev.yml up"
+echo "3. Visit http://localhost:23000 for the frontend"
+echo "4. Visit http://localhost:23001/api/docs for the API documentation"
+echo "5. Visit http://localhost:29000 for SonarQube (admin/admin)"

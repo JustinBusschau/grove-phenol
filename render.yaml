@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: phenol-api
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    autoDeployTrigger: checksPass
+    numInstances: 1
+    dockerfilePath: ./infra/docker/Dockerfile.api
+    dockerContext: .
+    dockerCommand: sh -c "pnpm exec prisma migrate deploy && node dist/src/main"
+    healthCheckPath: /health/live
+    initialDeployHook: pnpm --filter @phenol/api exec prisma db seed
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/**
+        - infra/docker/Dockerfile.api
+        - package.json
+        - pnpm-lock.yaml
+        - render.yaml
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 24h
+      - key: WEB_URL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: BOOTSTRAP_CLINICIAN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_CLINICIAN_PASSWORD
+        sync: false
+      - key: NODE_ENV
+        value: production

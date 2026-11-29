@@ -1,23 +1,13 @@
+import { ConfigService } from '@nestjs/config';
 import { JwtStrategy } from './jwt.strategy';
 import { JwtPayload } from './types';
 
 describe('JwtStrategy', () => {
-  const originalSecret = process.env.JWT_SECRET;
-
-  beforeAll(() => {
-    process.env.JWT_SECRET = 'test-only-secret';
-  });
-
-  afterAll(() => {
-    if (originalSecret === undefined) {
-      delete process.env.JWT_SECRET;
-    } else {
-      process.env.JWT_SECRET = originalSecret;
-    }
-  });
-
   it('maps a JWT payload to the request user shape', async () => {
-    const strategy = new JwtStrategy();
+    const configService = {
+      getOrThrow: jest.fn().mockReturnValue('test-only-secret'),
+    } as unknown as ConfigService;
+    const strategy = new JwtStrategy(configService);
     const payload: JwtPayload = {
       sub: 'user-1',
       email: 'clinician@phenol.local',
@@ -31,5 +21,6 @@ describe('JwtStrategy', () => {
       email: 'clinician@phenol.local',
       role: 'CLINICIAN',
     });
+    expect(configService.getOrThrow).toHaveBeenCalledWith('JWT_SECRET');
   });
 });
