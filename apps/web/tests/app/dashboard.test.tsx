@@ -134,6 +134,26 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { name: /welcome, test!/i })).toBeInTheDocument()
   })
 
+  it('uses a fallback message when a non-Error is thrown', async () => {
+    mockedApiRequest.mockRejectedValue('offline')
+
+    render(<DashboardPage />)
+
+    expect(
+      await screen.findByText('Unable to load medications')
+    ).toBeInTheDocument()
+  })
+
+  it('navigates from the quick action buttons', async () => {
+    render(<DashboardPage />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /new checklist/i }))
+    fireEvent.click(screen.getByRole('button', { name: /view medications/i }))
+
+    expect(mockPush).toHaveBeenCalledWith('/checklists')
+    expect(mockPush).toHaveBeenCalledWith('/medications')
+  })
+
   it('logs out through the auth helper', async () => {
     render(<DashboardPage />)
 
