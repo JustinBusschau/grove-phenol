@@ -9,9 +9,8 @@ services:
     numInstances: 1
     dockerfilePath: ./infra/docker/Dockerfile.api
     dockerContext: .
-    # Neon migrations need the direct connection; the API itself uses the pooled URL.
-    dockerCommand: >-
-      sh -c 'DATABASE_URL="$DATABASE_URL_UNPOOLED" pnpm exec prisma migrate deploy && node dist/src/main'
+    # apps/api/scripts/start.sh migrates over the direct URL, then starts the API.
+    dockerCommand: sh ./scripts/start.sh
     healthCheckPath: /health/live
     initialDeployHook: pnpm --filter @phenol/api exec prisma db seed
     buildFilter:
@@ -25,7 +24,7 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
-      # Direct (non-pooler) Neon URL, used only by prisma migrate deploy.
+      # Direct (non-pooler) Neon URL, used by apps/api/scripts/start.sh.
       - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: JWT_SECRET

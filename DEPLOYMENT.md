@@ -112,7 +112,7 @@ The pending change set addresses the blockers for this thin slice:
 - Startup validates `DATABASE_URL` and `JWT_SECRET`, rejects known placeholder secrets, and requires `WEB_URL` plus a long JWT secret in production.
 - JWT signing and verification share one configured secret through `JwtModule.registerAsync`; no code fallback remains.
 - The seed hashes passwords, takes production bootstrap credentials from environment variables, and skips sample medications/checklist steps in production.
-- `render.yaml` runs `prisma migrate deploy` at API startup using Neon's direct connection, and seeds once via `initialDeployHook` over the pooled connection.
+- `render.yaml` starts the API via `apps/api/scripts/start.sh`, which runs `prisma migrate deploy` using Neon's direct connection and then starts the API with the pooled connection; the seed runs once via `initialDeployHook`.
 - In production only the health and auth modules are registered; user, medication and checklist routes stay local-only.
 - `/health/ready` returns 503 on database failure without leaking raw database errors, while `/health/live` stays suitable for liveness checks.
 - Production CORS allows only `WEB_URL`; the Docker build context excludes local `.env` files.
