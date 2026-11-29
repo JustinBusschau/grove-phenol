@@ -9,6 +9,7 @@ import { ChecklistStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
+import { CreateChecklistDto } from './dto/create-checklist.dto';
 
 const ALLOWED_TRANSITIONS: Record<ChecklistStatus, readonly ChecklistStatus[]> =
   {
@@ -23,12 +24,6 @@ const ALLOWED_TRANSITIONS: Record<ChecklistStatus, readonly ChecklistStatus[]> =
     [ChecklistStatus.COMPLETED]: [],
     [ChecklistStatus.CANCELLED]: [],
   };
-
-export interface CreateChecklistData {
-  patientId: string;
-  medicationId?: string;
-  notes?: string;
-}
 
 interface ChecklistState {
   id: string;
@@ -105,7 +100,7 @@ export class ChecklistsService {
   }
 
   async create(
-    data: CreateChecklistData,
+    data: CreateChecklistDto,
     actor: AuthenticatedUser,
     audit: AuditContext
   ) {

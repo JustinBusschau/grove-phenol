@@ -119,7 +119,7 @@ The pending change set addresses the blockers for this thin slice:
 
 Known limitations of this slice:
 
-- On the pending hardening branch, audit events record a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. These routes are still not registered in production, so the workflow API remains deferred until deliberately exposed.
+- On the pending hardening branch, audit events record a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. Write bodies use validated DTOs and Swagger documents bearer auth plus `400`/`401`/`403`/`404`/`409` responses. These routes are still not registered in production, so the workflow API remains deferred until deliberately exposed.
 - Patient identity is represented only by an opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`; names, dates of birth and other identifying values are rejected by `CreateChecklistDto`.
 - Render Free sleeps after 15 idle minutes and is not suitable as a production clinical host.
 

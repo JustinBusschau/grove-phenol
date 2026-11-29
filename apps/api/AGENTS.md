@@ -34,7 +34,7 @@ pnpm --filter @phenol/api lint                        # ESLint with --fix; revie
 ## Conventions and gotchas
 
 - Controllers use `@UseGuards(JwtAuthGuard, RolesGuard)` and `@Roles('ADMIN', 'CLINICIAN')`; keep business logic in services.
-- Request bodies are validated by class-validator DTOs and the global `ValidationPipe`; keep DTOs in `dto/` directories.
+- Request bodies are validated by class-validator DTOs and the global `ValidationPipe`; keep DTOs in `dto/` directories. DTO fields carry `@ApiProperty`/`@ApiPropertyOptional`, and protected routes document `401`/`403` plus route-specific `400`/`404`/`409` using `src/common/swagger/api-errors.ts`.
 - Checklist `patientId` is an opaque internal reference matching `^PT-[A-Z0-9-]{6,32}$`; never accept names, dates of birth, NHS numbers or MRNs. `CreateChecklistDto` enforces this.
 - Persist explicit state transitions and audit events for checklist actions. Each write and its audit event share one Prisma transaction. Audit IP addresses come only from Express `req.ip` with an explicit `TRUST_PROXY_HOPS` setting; never read client-supplied `X-Forwarded-For` or `CF-Connecting-IP` directly. User agents are stripped of control characters and capped at 300 characters.
 - `prisma:migrate` runs `prisma migrate dev`, not `migrate deploy`, and `.gitignore` ignores `prisma/migrations/`; raise this before using migrations in a deployment context.
