@@ -29,6 +29,7 @@ pnpm --filter @phenol/web lint     # next lint, defined
 - Use App Router conventions. Interactive pages and components are marked `'use client'`; prefer server components where no browser state is needed.
 - Styling is global CSS with design variables in `globals.css`. There is no Tailwind setup.
 - Auth state is held in `localStorage` keys `phenol_token` and `phenol_user`; never store sensitive data there beyond the existing JWT pattern without review.
-- `src/lib/auth.ts` uses `NEXT_PUBLIC_API_URL`, but `src/app/login/page.tsx` hard-codes `http://localhost:23001`. Keep this in mind when changing API URLs.
-- `src/app/dashboard/page.tsx` fetches medications with a bearer token; checklist and medication management pages are not yet implemented.
+- `API_BASE_URL` comes from `NEXT_PUBLIC_API_URL` with a localhost fallback in `src/lib/auth.ts`; pages should import it rather than declaring a second constant.
+- Authenticated calls go through `src/lib/api-client.ts`: it attaches the bearer token, clears local auth on `401` and redirects to `/login?expired=1`, and surfaces `403` as a user-facing permission error without logging out.
+- `src/app/dashboard/page.tsx` fetches medications through the API client; checklist and medication management pages are not yet implemented.
 - Do not run Git-writing commands from this package; `.windsurfrules` requires a human to handle them.
