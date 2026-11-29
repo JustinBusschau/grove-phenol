@@ -91,6 +91,7 @@ async function seedUsers(adminRoleId: string, clinicianRoleId: string) {
     update: {
       firstName: admin.firstName,
       lastName: admin.lastName,
+      password: adminPasswordHash,
       roleId: adminRoleId,
     },
     create: {
@@ -107,6 +108,7 @@ async function seedUsers(adminRoleId: string, clinicianRoleId: string) {
     update: {
       firstName: clinician.firstName,
       lastName: clinician.lastName,
+      password: clinicianPasswordHash,
       roleId: clinicianRoleId,
     },
     create: {
