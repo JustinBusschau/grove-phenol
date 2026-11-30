@@ -19,7 +19,7 @@ pnpm --filter @phenol/web lint     # next lint, defined
 
 ## Layout
 
-- `src/app`: route pages, `layout.tsx` and global CSS. Checklist pages are placeholders.
+- `src/app`: route pages, `layout.tsx` and global CSS. The checklist list, creation form (`/checklists/new`) and detail view (`/checklists/detail?checklist=<id>`) are implemented; the detail route uses a query string so it survives the static export.
 - `src/components/Nav.tsx`: navigation and logout UI.
 - `src/lib/auth.ts`: API calls and localStorage token/user helpers.
 - `tests/components`: Jest/Testing Library component tests; Jest is configured through `next/jest`.
@@ -31,5 +31,5 @@ pnpm --filter @phenol/web lint     # next lint, defined
 - Auth state is held in `localStorage` keys `phenol_token` and `phenol_user`; never store sensitive data there beyond the existing JWT pattern without review.
 - `API_BASE_URL` comes from `NEXT_PUBLIC_API_URL` with a localhost fallback in `src/lib/auth.ts`; pages should import it rather than declaring a second constant.
 - Authenticated calls go through `src/lib/api-client.ts`: it attaches the bearer token, clears local auth on `401` and redirects to `/login?expired=1`, and surfaces `403` as a user-facing permission error without logging out.
-- `src/app/dashboard/page.tsx` fetches medications through the API client; checklist and medication management pages are not yet implemented.
+- `src/app/dashboard/page.tsx` fetches medications through the API client. Checklist pages use the same client and enforce the opaque `PT-...` reference pattern before posting; medication management is still not implemented.
 - Do not run Git-writing commands from this package; `.windsurfrules` requires a human to handle them.

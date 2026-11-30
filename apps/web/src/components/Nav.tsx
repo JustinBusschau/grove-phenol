@@ -1,34 +1,34 @@
-'use client'
+'use client';
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react';
 
 export default function Nav() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   useEffect(() => {
     const checkAuth = () => {
-      const token = localStorage.getItem('phenol_token')
-      setIsLoggedIn(!!token)
-    }
+      const token = localStorage.getItem('phenol_token');
+      setIsLoggedIn(!!token);
+    };
 
-    checkAuth()
+    checkAuth();
 
-    window.addEventListener('storage', checkAuth)
+    window.addEventListener('storage', checkAuth);
 
-    const interval = setInterval(checkAuth, 1000)
+    const interval = setInterval(checkAuth, 1000);
 
     return () => {
-      window.removeEventListener('storage', checkAuth)
-      clearInterval(interval)
-    }
-  }, [])
+      window.removeEventListener('storage', checkAuth);
+      clearInterval(interval);
+    };
+  }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('phenol_token')
-    localStorage.removeItem('phenol_user')
-    setIsLoggedIn(false)
-    window.location.href = '/login'
-  }
+    localStorage.removeItem('phenol_token');
+    localStorage.removeItem('phenol_user');
+    setIsLoggedIn(false);
+    window.location.href = '/login';
+  };
 
   return (
     <nav className="nav">
@@ -36,11 +36,16 @@ export default function Nav() {
       {isLoggedIn && (
         <>
           <a href="/dashboard">Dashboard</a>
-          <button onClick={handleLogout} className="nav-link" style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+          <a href="/checklists">Checklists</a>
+          <button
+            onClick={handleLogout}
+            className="nav-link"
+            style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+          >
             Logout
           </button>
         </>
       )}
     </nav>
-  )
+  );
 }

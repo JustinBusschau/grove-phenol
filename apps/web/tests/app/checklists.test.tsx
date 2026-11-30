@@ -1,0 +1,484 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ChecklistsPage from '../../src/app/checklists/page';
+import NewChecklistPage from '../../src/app/checklists/new/page';
+import ChecklistDetailPage from '../../src/app/checklists/detail/page';
+import { getUser, isAuthenticated, logout } from '../../src/lib/auth';
+import { apiRequest } from '../../src/lib/api-client';
+
+jest.mock('next/navigation', () => {
+  const push = jest.fn();
+  let checklistId: string | null = 'checklist-1';
+
+  return {
+    useRouter: () => ({ push }),
+    useSearchParams: () => ({
+      get: (key: string) => (key === 'checklist' ? checklistId : null),
+    }),
+    __mockPush: push,
+    __setChecklistId: (id: string | null) => {
+      checklistId = id;
+    },
+  };
+});
+
+jest.mock('../../src/lib/auth', () => ({
+  getUser: jest.fn(),
+  isAuthenticated: jest.fn(),
+  logout: jest.fn(),
+  SESSION_EXPIRED_PATH: '/login?expired=1',
+}));
+
+jest.mock('../../src/lib/api-client', () => {
+  class ApiError extends Error {
+    status?: number;
+
+    constructor(message: string, status?: number) {
+      super(message);
+      this.status = status;
+    }
+  }
+
+  return { ApiError, apiRequest: jest.fn() };
+});
+
+const MockApiError = (
+  jest.requireMock('../../src/lib/api-client') as unknown as {
+    ApiError: new (message: string, status?: number) => Error;
+  }
+).ApiError;
+
+const navigationMock = jest.requireMock('next/navigation') as unknown as {
+  __mockPush: jest.Mock;
+  __setChecklistId: (id: string | null) => void;
+};
+const mockPush = navigationMock.__mockPush;
+const mockedGetUser = getUser as jest.MockedFunction<typeof getUser>;
+const mockedIsAuthenticated = isAuthenticated as jest.MockedFunction<
+  typeof isAuthenticated
+>;
+const mockedLogout = logout as jest.MockedFunction<typeof logout>;
+const mockedApiRequest = apiRequest as unknown as jest.Mock;
+
+const user = {
+  id: 'user-1',
+  email: 'clinician@phenol.local',
+  firstName: 'Test',
+  lastName: 'Clinician',
+  role: 'CLINICIAN',
+};
+
+const medications = [
+  {
+    id: 'med-1',
+    name: 'Immunoglobulin',
+    description: 'IV infusion',
+    concentration: '10g',
+    unit: 'vial',
+  },
+];
+
+const activeChecklist = {
+  id: 'checklist-1',
+  patientId: 'PT-ABC123',
+  status: 'ACTIVE' as const,
+  createdAt: '2026-11-30T09:00:00.000Z',
+  medication: { name: 'Immunoglobulin' },
+};
+
+const draftChecklist = {
+  id: 'checklist-2',
+  patientId: 'PT-XYZ789',
+  status: 'DRAFT' as const,
+  createdAt: '2026-11-30T09:30:00.000Z',
+};
+
+const detailChecklist = {
+  id: 'checklist-1',
+  patientId: 'PT-ABC123',
+  status: 'DRAFT' as const,
+  createdAt: '2026-11-30T09:00:00.000Z',
+  notes: 'Prepare according to local protocol.',
+  medication: { name: 'Immunoglobulin' },
+  clinician: { firstName: 'Test', lastName: 'Clinician' },
+  steps: [
+    {
+      id: 'step-1',
+      title: 'Confirm patient reference',
+      order: 1,
+      isCompleted: false,
+    },
+  ],
+  auditEvents: [
+    {
+      id: 'audit-1',
+      action: 'CREATE_CHECKLIST',
+      resourceType: 'InfusionChecklist',
+      resourceId: 'checklist-1',
+      createdAt: '2026-11-30T09:00:00.000Z',
+      user: { firstName: 'Test', lastName: 'Clinician' },
+    },
+  ],
+};
+
+describe('checklist pages', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    navigationMock.__setChecklistId('checklist-1');
+    mockedIsAuthenticated.mockReturnValue(true);
+    mockedGetUser.mockReturnValue(user);
+    mockedApiRequest.mockResolvedValue([]);
+  });
+
+  describe('ChecklistsPage', () => {
+    it('redirects unauthenticated visitors to login', () => {
+      mockedIsAuthenticated.mockReturnValue(false);
+
+      render(<ChecklistsPage />);
+
+      expect(mockPush).toHaveBeenCalledWith('/login');
+      expect(mockedApiRequest).not.toHaveBeenCalled();
+    });
+
+    it('clears inconsistent auth state', () => {
+      mockedGetUser.mockReturnValue(null);
+
+      render(<ChecklistsPage />);
+
+      expect(mockedLogout).toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith('/login?expired=1');
+      expect(mockedApiRequest).not.toHaveBeenCalled();
+    });
+
+    it('lists active and closed checklists with detail links', async () => {
+      mockedApiRequest.mockResolvedValue([activeChecklist, draftChecklist]);
+
+      render(<ChecklistsPage />);
+
+      expect(await screen.findByText('PT-ABC123')).toBeInTheDocument();
+      expect(screen.getByText('PT-XYZ789')).toBeInTheDocument();
+      expect(screen.getByText('Immunoglobulin')).toBeInTheDocument();
+      expect(screen.getAllByRole('link', { name: /view/i })[0]).toHaveAttribute(
+        'href',
+        '/checklists/detail?checklist=checklist-1'
+      );
+      expect(
+        screen.getByText(/no completed or cancelled/i)
+      ).toBeInTheDocument();
+    });
+
+    it('shows empty states when there are no checklists', async () => {
+      render(<ChecklistsPage />);
+
+      expect(
+        await screen.findByText(/no active checklists found/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/no completed or cancelled/i)
+      ).toBeInTheDocument();
+    });
+
+    it('redirects on 401 during load', async () => {
+      mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+
+      render(<ChecklistsPage />);
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+    });
+
+    it('shows permission and generic load errors', async () => {
+      mockedApiRequest.mockRejectedValueOnce(
+        new MockApiError('No permission', 403)
+      );
+
+      const { unmount } = render(<ChecklistsPage />);
+      expect(await screen.findByText('No permission')).toBeInTheDocument();
+      unmount();
+
+      mockedApiRequest.mockRejectedValueOnce(new Error('offline'));
+      render(<ChecklistsPage />);
+      expect(await screen.findByText('offline')).toBeInTheDocument();
+    });
+
+    it('uses a fallback message for non-Error load failures', async () => {
+      mockedApiRequest.mockRejectedValue('offline');
+
+      render(<ChecklistsPage />);
+
+      expect(
+        await screen.findByText('Unable to load checklists')
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe('NewChecklistPage', () => {
+    beforeEach(() => {
+      mockedApiRequest.mockImplementation(async (path: string) => {
+        if (path === '/medications') return medications;
+        return { id: 'checklist-1' };
+      });
+    });
+
+    it('redirects unauthenticated visitors and inconsistent auth state', () => {
+      mockedIsAuthenticated.mockReturnValue(false);
+      const { unmount } = render(<NewChecklistPage />);
+      expect(mockPush).toHaveBeenCalledWith('/login');
+      unmount();
+
+      jest.clearAllMocks();
+      mockedIsAuthenticated.mockReturnValue(true);
+      mockedGetUser.mockReturnValue(null);
+      render(<NewChecklistPage />);
+      expect(mockedLogout).toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith('/login?expired=1');
+    });
+
+    it('loads medication options', async () => {
+      render(<NewChecklistPage />);
+
+      expect(
+        await screen.findByRole('option', { name: /immunoglobulin/i })
+      ).toBeInTheDocument();
+    });
+
+    it('shows medication load errors', async () => {
+      mockedApiRequest.mockRejectedValueOnce(new MockApiError('Denied', 403));
+      render(<NewChecklistPage />);
+      expect(await screen.findByText('Denied')).toBeInTheDocument();
+    });
+
+    it('rejects identifying patient values before posting', async () => {
+      render(<NewChecklistPage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.change(screen.getByLabelText(/patient reference/i), {
+        target: { value: 'Jane Smith' },
+      });
+      fireEvent.submit(
+        screen
+          .getByRole('button', { name: /create checklist/i })
+          .closest('form')!
+      );
+
+      expect(
+        await screen.findByText(/enter an opaque reference/i)
+      ).toBeInTheDocument();
+      expect(mockedApiRequest).not.toHaveBeenCalledWith(
+        '/checklists',
+        expect.anything()
+      );
+    });
+
+    it('creates a checklist with optional fields and navigates to detail', async () => {
+      render(<NewChecklistPage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.change(screen.getByLabelText(/patient reference/i), {
+        target: { value: 'PT-ABC123' },
+      });
+      fireEvent.change(screen.getByLabelText(/medication/i), {
+        target: { value: 'med-1' },
+      });
+      fireEvent.change(screen.getByLabelText(/notes/i), {
+        target: { value: '  Prepare carefully  ' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create checklist/i })
+      );
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith(
+          '/checklists/detail?checklist=checklist-1'
+        )
+      );
+      expect(mockedApiRequest).toHaveBeenCalledWith('/checklists', {
+        method: 'POST',
+        body: {
+          patientId: 'PT-ABC123',
+          medicationId: 'med-1',
+          notes: 'Prepare carefully',
+        },
+      });
+    });
+
+    it('creates a checklist without optional fields', async () => {
+      render(<NewChecklistPage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.change(screen.getByLabelText(/patient reference/i), {
+        target: { value: 'PT-XYZ789' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create checklist/i })
+      );
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalled());
+      expect(mockedApiRequest).toHaveBeenCalledWith('/checklists', {
+        method: 'POST',
+        body: { patientId: 'PT-XYZ789' },
+      });
+    });
+
+    it('handles create errors', async () => {
+      mockedApiRequest.mockImplementation(async (path: string) => {
+        if (path === '/medications') return medications;
+        throw new MockApiError('Not allowed', 403);
+      });
+
+      render(<NewChecklistPage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+      fireEvent.change(screen.getByLabelText(/patient reference/i), {
+        target: { value: 'PT-ABC123' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create checklist/i })
+      );
+
+      expect(await screen.findByText('Not allowed')).toBeInTheDocument();
+    });
+  });
+
+  describe('ChecklistDetailPage', () => {
+    beforeEach(() => {
+      mockedApiRequest.mockImplementation(async (path: string) => {
+        if (path === '/checklists/checklist-1') return detailChecklist;
+        return {};
+      });
+    });
+
+    it('redirects unauthenticated visitors and inconsistent auth state', () => {
+      mockedIsAuthenticated.mockReturnValue(false);
+      const { unmount } = render(<ChecklistDetailPage />);
+      expect(mockPush).toHaveBeenCalledWith('/login');
+      unmount();
+
+      jest.clearAllMocks();
+      mockedIsAuthenticated.mockReturnValue(true);
+      mockedGetUser.mockReturnValue(null);
+      render(<ChecklistDetailPage />);
+      expect(mockedLogout).toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith('/login?expired=1');
+    });
+
+    it('warns when no checklist is selected', () => {
+      navigationMock.__setChecklistId(null);
+
+      render(<ChecklistDetailPage />);
+
+      expect(
+        screen.getByText(/no checklist was selected/i)
+      ).toBeInTheDocument();
+      expect(mockedApiRequest).not.toHaveBeenCalled();
+    });
+
+    it('loads checklist details, steps and audit events', async () => {
+      render(<ChecklistDetailPage />);
+
+      expect(await screen.findByText('PT-ABC123')).toBeInTheDocument();
+      expect(screen.getByText('Confirm patient reference')).toBeInTheDocument();
+      expect(screen.getByText('CREATE_CHECKLIST')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /start checklist/i })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /complete step/i })
+      ).not.toBeInTheDocument();
+    });
+
+    it('completes a step and then the checklist', async () => {
+      let stepCompleted = false;
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (
+            path === '/checklists/checklist-1/steps/step-1/complete' &&
+            options?.method === 'PUT'
+          ) {
+            stepCompleted = true;
+            return {};
+          }
+          if (
+            path === '/checklists/checklist-1/complete' &&
+            options?.method === 'PUT'
+          ) {
+            return {};
+          }
+          if (path === '/checklists/checklist-1') {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: detailChecklist.steps.map((step) => ({
+                ...step,
+                isCompleted: stepCompleted,
+              })),
+            };
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: /complete step/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/steps/step-1/complete',
+          { method: 'PUT', body: {} }
+        )
+      );
+      const completeButton = await screen.findByRole('button', {
+        name: /complete checklist/i,
+      });
+      expect(completeButton).toBeEnabled();
+
+      fireEvent.click(completeButton);
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/complete',
+          { method: 'PUT' }
+        )
+      );
+    });
+
+    it('cancels a draft checklist', async () => {
+      render(<ChecklistDetailPage />);
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: /cancel checklist/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/cancel',
+          { method: 'PUT' }
+        )
+      );
+    });
+
+    it('handles load and action errors', async () => {
+      mockedApiRequest.mockRejectedValueOnce(new MockApiError('Denied', 403));
+      const { unmount } = render(<ChecklistDetailPage />);
+      expect(await screen.findByText('Denied')).toBeInTheDocument();
+      unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockImplementation(
+        async (_path: string, options?: { method?: string }) => {
+          if (options?.method === 'PUT') throw new Error('offline');
+          return detailChecklist;
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /start checklist/i })
+      );
+
+      expect(await screen.findByText('offline')).toBeInTheDocument();
+    });
+  });
+});
