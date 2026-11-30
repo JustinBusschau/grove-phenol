@@ -169,6 +169,16 @@ Remaining follow-ups:
 4. Complete the managed Neon backup/restore rehearsal from `BACKUP_RESTORE.md`; the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
 5. Keep `ENABLE_WORKFLOW_ROUTES=false` until items 3 and 4 are done and a human explicitly approves workflow exposure.
 
+## Abuse-case verification (PHENOL-103)
+
+`apps/api/src/abuse-cases.spec.ts` exercises protected routes over HTTP with the real JWT and role guards and the production validation-pipe settings. It covers unauthenticated access, malformed and expired tokens, an unknown role, a clinician on an admin-only route, identifying `patientId` values, an unknown negative `stock` field, an invalid state transition and a step from another checklist. All 12 cases pass locally. No production workflow routes were exposed to run them.
+
+Findings for clinical product-owner acceptance:
+
+- There is no stock field or stock endpoint in this API. `stock: -5` is rejected as an unknown field, so no negative-stock mutation path exists; a future stock feature needs its own non-negative validation.
+- Free-text `notes` and cancellation `reason` accept any string within their length caps. Automated PII detection for those fields is not implemented, so this needs an explicit decision before a clinician pilot.
+- Rate limiting remains in-memory and per process; see the shared-store requirement above before scaling to multiple instances.
+
 ## Known repository conflicts
 
 `.windsurfrules` still describes a self-hosted EC2/Terraform model and says to avoid managed deployment services. This deployment plan follows the later explicit request to prioritise free managed hosting for as long as possible. That rule file should be updated by a human to avoid future ambiguity.
