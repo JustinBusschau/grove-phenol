@@ -21,12 +21,14 @@ interface RateLimitBucket {
 }
 
 const LOGIN_PATH = '/auth/login';
+const LIVENESS_PATHS = new Set(['/health', '/health/live']);
 const TOO_MANY_REQUESTS_MESSAGE = 'Too many requests, please try again later';
 
 /**
  * Small fixed-window limiter for the single-instance MVP. It uses the
- * proxy-resolved req.ip and deliberately excludes health checks so platform
- * liveness probes are never throttled.
+ * proxy-resolved req.ip and excludes only liveness probes so platform health
+ * checks are never throttled. Readiness and warm-up calls wake Neon, so they
+ * are rate-limited like other API requests.
  */
 @Injectable()
 export class RateLimitMiddleware implements NestMiddleware {
@@ -81,7 +83,7 @@ export class RateLimitMiddleware implements NestMiddleware {
   }
 
   use(req: Request, res: Response, next: NextFunction): void {
-    if (req.path === '/health' || req.path.startsWith('/health/')) {
+    if (LIVENESS_PATHS.has(req.path)) {
       next();
       return;
     }

@@ -118,8 +118,5 @@ Thumbs.db
 # Prisma
 prisma/migrations/
 
-# Ignore docs for now
-docs/
-
 # Local kanban board
 kanban-board/

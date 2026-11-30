@@ -35,7 +35,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 - `packages/types`: shared interfaces; note that the API and web apps mostly define their own local types.
 - `infra/docker`: production and development Dockerfiles for both apps. There is no `infra/terraform` directory even though CI and docs refer to it.
 - `scripts`: setup, test, backup, restore, deployment and safe local backup/restore drill shell scripts.
-- `docs`: setup/deployment/CI notes; `README.md` at the root is only a short project overview.
+- `docs`: the current deployment, backup/restore, free-hosting decision and CI notes; `README.md` at the root is the entry point with links into `docs/`.
 
 ## Conventions
 
@@ -49,7 +49,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 ## Gotchas
 
 - `.env` files are ignored locally and must never be committed or printed. Required names include `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `API_PORT`, `WEB_PORT`, `NEXT_PUBLIC_API_URL`, `SONAR_HOST_URL` and `SONAR_TOKEN`; use `.env.example` as the template.
-- Compose files live at the repository root. `scripts/setup.sh` and `docs/README.md` tell you to `cd infra/docker`, but there is no Compose file there.
+- Compose files live at the repository root. `scripts/setup.sh` uses `docker compose -f docker-compose.dev.yml`; ignore any older self-hosted EC2 instructions that still mention `cd infra/docker`.
 - Compose mounts `./init-db.sql`, which is currently an empty directory; `scripts/init-db.sql` is the actual SQL file.
 - The seed writes plaintext passwords; `pnpm --filter @phenol/api scripts:hash-passwords` converts stored passwords to bcrypt hashes.
 - `.gitignore` ignores `prisma/migrations/`, so new Prisma migrations will not be staged normally.

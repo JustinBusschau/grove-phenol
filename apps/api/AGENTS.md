@@ -25,7 +25,7 @@ pnpm --filter @phenol/api lint                        # ESLint with --fix; revie
 - `src/auth`: local/JWT strategies, guards, roles decorator, login DTO and service.
 - `src/checklists`, `src/medications`: controllers plus services holding the business rules.
 - `src/users`: currently a stub that returns an empty list.
-- `src/health`: liveness, readiness and database check routes.
+- `src/health`: liveness, readiness, read-only warm-up (`GET /health/warm`) and database check routes.
 - `src/common/prisma`: `PrismaService` lifecycle and the shared module.
 - `prisma/`: `schema.prisma`, initial migration, `seed.ts`.
 - `scripts/hash-passwords.ts`: one-off password conversion script.
@@ -37,8 +37,8 @@ pnpm --filter @phenol/api lint                        # ESLint with --fix; revie
 - Request bodies are validated by class-validator DTOs and the global `ValidationPipe`; keep DTOs in `dto/` directories. DTO fields carry `@ApiProperty`/`@ApiPropertyOptional`, and protected routes document `401`/`403` plus route-specific `400`/`404`/`409` using `src/common/swagger/api-errors.ts`.
 - Checklist `patientId` is an opaque internal reference matching `^PT-[A-Z0-9-]{6,32}$`; never accept names, dates of birth, NHS numbers or MRNs. `CreateChecklistDto` enforces this.
 - Persist explicit state transitions and audit events for checklist actions. Each write and its audit event share one Prisma transaction. Audit IP addresses come only from Express `req.ip` with an explicit `TRUST_PROXY_HOPS` setting; never read client-supplied `X-Forwarded-For` or `CF-Connecting-IP` directly. User agents are stripped of control characters and capped at 300 characters.
-- Requests use an in-memory fixed-window rate limiter keyed on Express `req.ip`; health routes are exempt and `/auth/login` has a stricter bucket. The defaults suit one API process only, so use a shared store before scaling out. Swagger `/api/docs` is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION` is explicitly `true` or `1`.
-- Workflow modules are always registered outside production. In production they are omitted unless `ENABLE_WORKFLOW_ROUTES` is explicitly `true` or `1`, so an ordinary deploy cannot expose clinical routes. Keep it `false` until paid always-on hosting and the managed backup/restore rehearsal are complete, and only change it with explicit human approval.
+- Requests use an in-memory fixed-window rate limiter keyed on Express `req.ip`; only `/health` and `/health/live` are exempt, `/health/ready` and `/health/warm` are throttled because they wake Neon, and `/auth/login` has a stricter bucket. The defaults suit one API process only, so use a shared store before scaling out. Swagger `/api/docs` is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION` is explicitly `true` or `1`.
+- Workflow modules are always registered outside production. In production they are omitted unless `ENABLE_WORKFLOW_ROUTES` is explicitly `true` or `1`, so an ordinary deploy cannot expose clinical routes. Keep it `false` until proxy trust is confirmed, the managed backup/restore rehearsal is complete, the pilot hosting decision is recorded and post-exposure smoke tests are planned, and only change it with explicit human approval.
 - `prisma:migrate` runs `prisma migrate dev`, not `migrate deploy`, and `.gitignore` ignores `prisma/migrations/`; raise this before using migrations in a deployment context.
 - The seed stores plaintext passwords until `scripts:hash-passwords` is run. Do not add real credentials to seed or test fixtures.
 - Do not run Git-writing commands from this package; `.windsurfrules` requires a human to handle them.

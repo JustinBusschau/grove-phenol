@@ -21,6 +21,24 @@ Not live yet:
 
 The deployed static build targets the live Render API at `https://phenol-api.onrender.com`; health and authentication are live, but clinical workflow routes are not.
 
+## Free-tier warm-up
+
+The API and database can be asleep after 15 idle minutes. Before a planned test session, wake them with the read-only warm-up helper:
+
+```bash
+API_URL=https://phenol-api.onrender.com bash scripts/warm-api.sh
+```
+
+`GET /health/warm` makes one `SELECT 1` and returns `{ "status": "warmed", "checks": { "api": true, "database": true } }`. It is unauthenticated, rate-limited and does not write data or return connection details. The helper allows up to five minutes by default; override with `WARM_TIMEOUT_SECONDS` if needed.
+
+For predictable sessions, schedule the helper shortly before use, for example weekday 09:25 for 09:30 treatments:
+
+```cron
+25 9 * * 1-5 API_URL=https://phenol-api.onrender.com /path/to/warm-api.sh
+```
+
+Only `/health` and `/health/live` are exempt from rate limiting. `/health/ready` and `/health/warm` are throttled because they wake Neon. Warm-up does not warm caches or static files: Cloudflare Pages serves the web app statically and the API has no cache. Callers should still allow about a minute for the first usable request after idle and retry once if needed.
+
 ## Required check
 
 The required GitHub status check is exactly:
@@ -104,7 +122,7 @@ Hosting constraints:
 
 - Neon Free has no monthly fee, 1 GB storage per project, 100 CU-hours per project per month, and compute that scales to zero after five idle minutes.
 - Render Free has no monthly fee and supports Dockerfile deploys, but spins down after 15 idle minutes and takes about a minute to wake. Render documents free instances as unsuitable for production applications.
-- Do not describe this as a production clinical system while it uses free instances. Before a clinician pilot, move the API to a paid always-on Render instance; the database can remain on Neon Free until its limits are approached.
+- Do not describe this as a production clinical system while it uses free instances. Cold starts are accepted for internal MVP testing; before a clinician pilot, decide whether to accept them with explicit sign-off or move the API to always-on compute. See [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md).
 
 The pending change set addresses the blockers for this thin slice:
 
@@ -119,7 +137,7 @@ The pending change set addresses the blockers for this thin slice:
 Known limitations of this slice:
 
 - The hardening in `main` records a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. Write bodies use validated DTOs and Swagger documents bearer auth plus `400`/`401`/`403`/`404`/`409` responses. The web app clears local auth and redirects on `401`, and shows a permission error on `403`. These routes remain unregistered in production until deliberately exposed.
-- The API also applies a fixed-window rate limiter: 100 requests per minute per client IP, with a stricter 10 login attempts per 15 minutes. Health probes are exempt. It is in-memory and per process, which is adequate for the current single Render instance but requires a shared store before multiple instances or clinical hosting. Swagger `/api/docs` stays available in development and is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION=true` is set explicitly.
+- The API also applies a fixed-window rate limiter: 100 requests per minute per client IP, with a stricter 10 login attempts per 15 minutes. Only `/health` and `/health/live` are exempt; `/health/ready` and `/health/warm` are throttled because they wake Neon. It is in-memory and per process, which is adequate for the current single Render instance but requires a shared store before multiple instances or clinical hosting. Swagger `/api/docs` stays available in development and is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION=true` is set explicitly.
 - Patient identity is represented only by an opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`; names, dates of birth and other identifying values are rejected by `CreateChecklistDto`.
 - Render Free sleeps after 15 idle minutes and is not suitable as a production clinical host.
 
@@ -129,11 +147,11 @@ The static web build now targets the live API through the repository-level `NEXT
 
 `ENABLE_WORKFLOW_ROUTES` is fail-closed in production. Outside production, users, medications and checklists are always registered so local development is unchanged. In production they are omitted unless the value is exactly `true` or `1`. The Render blueprint currently sets it to `false`, so the live API continues to return 404 for `/users`, `/medications` and `/checklists`.
 
-This slice only prepares the switch; it does not expose clinical workflows. Before enabling it, a human must:
+This slice only prepares the switch; it does not expose clinical workflows. Paid always-on hosting is not required to build or internally test the MVP; it is a pilot decision recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md). Before enabling the flag, a human must:
 
-1. Move the API from Render Free to a paid always-on instance.
-2. Confirm `TRUST_PROXY_HOPS=1` on the Render service, not just in `render.yaml`.
-3. Complete the managed Neon backup/restore rehearsal in `BACKUP_RESTORE.md`.
+1. Accept the current Render Free cold-start limitation for internal testing, or choose the hosting option for the pilot.
+2. Confirm the effective proxy-hop setting on the actual service, not just in `render.yaml`.
+3. Complete the managed Neon backup/restore rehearsal in [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 4. Record an explicit workflow-exposure decision and deployment approval.
 5. Smoke-test 401/403 handling, invalid state transitions, audit events, rate-limit headers and the no-PII rules after exposure.
 
@@ -165,8 +183,8 @@ Remaining follow-ups:
 
 1. Record the live health, login and web-build evidence on the board tickets.
 2. Keep explicit deployment approval deferred until the workflow API and paid hosting decisions are made; see `PHENOL-122`.
-3. Move the API to paid always-on compute before any clinician pilot.
-4. Complete the managed Neon backup/restore rehearsal from `BACKUP_RESTORE.md`; the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
+3. Decide the hosting stance before any clinician pilot: accept free-tier cold starts with sign-off, or use the always-on option recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md).
+4. Complete the managed Neon backup/restore rehearsal from [BACKUP_RESTORE.md](BACKUP_RESTORE.md); the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
 5. Keep `ENABLE_WORKFLOW_ROUTES=false` until items 3 and 4 are done and a human explicitly approves workflow exposure.
 
 ## Abuse-case verification (PHENOL-103)

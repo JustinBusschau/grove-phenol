@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Legacy self-hosted Docker/EC2 restore. Not used by the managed Neon/Render
-# deployment; see BACKUP_RESTORE.md for the supported drill and runbook.
+# deployment; see docs/BACKUP_RESTORE.md for the supported drill and runbook.
 
 # Phenol Restore Script
 # This script restores Phenol application from a backup
