@@ -1,24 +1,26 @@
-import axios from 'axios';
+import axios from 'axios'
+import { ApiError, getErrorMessage, getErrorStatus } from './api-error'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:23001';
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:23001'
+export const SESSION_EXPIRED_PATH = '/login?expired=1'
 
 export interface LoginResponse {
-  access_token: string;
+  access_token: string
   user: {
-    id: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-    role: string;
-  };
+    id: string
+    email: string
+    firstName: string
+    lastName: string
+    role: string
+  }
 }
 
 export interface User {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  role: string;
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  role: string
 }
 
 export async function login(email: string, password: string): Promise<LoginResponse> {
@@ -31,41 +33,42 @@ export async function login(email: string, password: string): Promise<LoginRespo
         'Content-Type': 'application/json',
       },
       withCredentials: true,
-    });
+    })
 
-    return response.data;
+    return response.data
   } catch (error: unknown) {
     if (error && typeof error === 'object' && 'response' in error) {
-      const axiosError = error as { response?: { data?: { message?: string } } };
-      throw new Error(axiosError.response?.data?.message || 'Login failed');
-    } else if (error && typeof error === 'object' && 'request' in error) {
-      throw new Error('Network error - please check your connection');
-    } else {
-      throw new Error('Login failed - please try again');
+      throw new ApiError(
+        getErrorMessage(error, getErrorStatus(error) === 401 ? 'Invalid credentials' : 'Login failed'),
+        getErrorStatus(error)
+      )
     }
+    if (error && typeof error === 'object' && 'request' in error) {
+      throw new ApiError('Network error - please check your connection')
+    }
+    throw new ApiError('Login failed - please try again')
   }
 }
 
 export async function logout(): Promise<void> {
-  // Clear token from localStorage
-  localStorage.removeItem('phenol_token');
-  localStorage.removeItem('phenol_user');
+  localStorage.removeItem('phenol_token')
+  localStorage.removeItem('phenol_user')
 }
 
 export function getToken(): string | null {
-  return localStorage.getItem('phenol_token');
+  return localStorage.getItem('phenol_token')
 }
 
 export function getUser(): User | null {
-  const userStr = localStorage.getItem('phenol_user');
-  return userStr ? JSON.parse(userStr) : null;
+  const userStr = localStorage.getItem('phenol_user')
+  return userStr ? JSON.parse(userStr) : null
 }
 
 export function isAuthenticated(): boolean {
-  return !!getToken();
+  return !!getToken()
 }
 
 export function saveAuthData(token: string, user: User): void {
-  localStorage.setItem('phenol_token', token);
-  localStorage.setItem('phenol_user', JSON.stringify(user));
+  localStorage.setItem('phenol_token', token)
+  localStorage.setItem('phenol_user', JSON.stringify(user))
 }

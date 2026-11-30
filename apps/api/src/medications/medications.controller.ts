@@ -1,10 +1,10 @@
-import { 
-  Controller, 
-  Get, 
-  Post, 
-  Put, 
-  Delete, 
-  Param, 
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Param,
   Body,
   UseGuards,
 } from '@nestjs/common';
@@ -13,6 +13,13 @@ import { MedicationsService } from './medications.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import {
+  ApiAuthenticatedRoute,
+  ApiInvalidRequest,
+  ApiMissingResource,
+} from '../common/swagger/api-errors';
+import { CreateMedicationDto } from './dto/create-medication.dto';
+import { UpdateMedicationDto } from './dto/update-medication.dto';
 
 @ApiTags('medications')
 @Controller('medications')
@@ -22,15 +29,20 @@ export class MedicationsController {
 
   @Get()
   @ApiOperation({ summary: 'Get all active medications' })
-  @ApiResponse({ status: 200, description: 'Medications retrieved successfully' })
+  @ApiAuthenticatedRoute()
+  @ApiResponse({
+    status: 200,
+    description: 'Medications retrieved successfully',
+  })
   async findAll() {
     return this.medicationsService.findAll();
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get medication by ID' })
+  @ApiAuthenticatedRoute()
   @ApiResponse({ status: 200, description: 'Medication found' })
-  @ApiResponse({ status: 404, description: 'Medication not found' })
+  @ApiMissingResource('Medication not found')
   async findById(@Param('id') id: string) {
     return this.medicationsService.findById(id);
   }
@@ -38,42 +50,33 @@ export class MedicationsController {
   @Post()
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Create new medication' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid medication payload')
   @ApiResponse({ status: 201, description: 'Medication created successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden - insufficient permissions' })
-  async create(@Body() data: {
-    name: string;
-    description?: string;
-    concentration: string;
-    unit: string;
-  }) {
+  async create(@Body() data: CreateMedicationDto) {
     return this.medicationsService.create(data);
   }
 
   @Put(':id')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Update medication' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid medication update payload')
   @ApiResponse({ status: 200, description: 'Medication updated successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden - insufficient permissions' })
-  @ApiResponse({ status: 404, description: 'Medication not found' })
-  async update(
-    @Param('id') id: string,
-    @Body() data: {
-      name?: string;
-      description?: string;
-      concentration?: string;
-      unit?: string;
-      isActive?: boolean;
-    }
-  ) {
+  @ApiMissingResource('Medication not found')
+  async update(@Param('id') id: string, @Body() data: UpdateMedicationDto) {
     return this.medicationsService.update(id, data);
   }
 
   @Delete(':id')
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Deactivate medication (soft delete)' })
-  @ApiResponse({ status: 200, description: 'Medication deactivated successfully' })
-  @ApiResponse({ status: 403, description: 'Forbidden - insufficient permissions' })
-  @ApiResponse({ status: 404, description: 'Medication not found' })
+  @ApiAuthenticatedRoute()
+  @ApiResponse({
+    status: 200,
+    description: 'Medication deactivated successfully',
+  })
+  @ApiMissingResource('Medication not found')
   async deactivate(@Param('id') id: string) {
     return this.medicationsService.deactivate(id);
   }

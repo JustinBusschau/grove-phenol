@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Legacy self-hosted Docker/EC2 backup. Not used by the managed Neon/Render
+# deployment; see BACKUP_RESTORE.md for the supported drill and runbook.
+
 # Phenol Backup Script
 # This script creates backups of the Phenol application data
 

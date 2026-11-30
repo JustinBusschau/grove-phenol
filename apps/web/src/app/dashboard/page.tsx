@@ -2,48 +2,73 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getUser, isAuthenticated, logout } from '../../lib/auth'
-import axios from 'axios'
+import {
+  getUser,
+  isAuthenticated,
+  logout,
+  SESSION_EXPIRED_PATH,
+} from '../../lib/auth'
+import { ApiError, apiRequest } from '../../lib/api-client'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:23001'
+interface Medication {
+  id: string
+  name: string
+  description?: string
+  concentration: string
+  unit: string
+}
 
 export default function DashboardPage() {
-  const [user, setUser] = useState<{ id: string; email: string; firstName: string; lastName: string; role: string } | null>(null)
-  const [medications, setMedications] = useState<Array<{ id: string; name: string; description: string; concentration: string; unit: string }>>([])
+  const [user, setUser] = useState<{
+    id: string
+    email: string
+    firstName: string
+    lastName: string
+    role: string
+  } | null>(null)
+  const [medications, setMedications] = useState<Medication[]>([])
   const [loading, setLoading] = useState(true)
-  const router = useRouter()
+  const [loadError, setLoadError] = useState('')
+  const { push } = useRouter()
 
   const fetchMedications = useCallback(async () => {
+    setLoadError('')
     try {
-      const response = await axios.get(`${API_BASE_URL}/medications`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('phenol_token')}`,
-        },
-        withCredentials: true,
-      })
-
-      setMedications(response.data)
+      const data = await apiRequest<Medication[]>('/medications')
+      setMedications(data)
     } catch (error) {
-      console.error('Failed to fetch medications:', error)
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH)
+        return
+      }
+      setLoadError(
+        error instanceof Error ? error.message : 'Unable to load medications'
+      )
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [push])
 
   useEffect(() => {
     if (!isAuthenticated()) {
-      router.push('/login')
+      push('/login')
       return
     }
 
     const userData = getUser()
+    if (!userData) {
+      logout()
+      push(SESSION_EXPIRED_PATH)
+      return
+    }
+
     setUser(userData)
     fetchMedications()
-  }, [router, fetchMedications])
+  }, [push, fetchMedications])
 
   const handleLogout = () => {
     logout()
-    router.push('/login')
+    push('/login')
   }
 
   if (!user) {
@@ -57,18 +82,18 @@ export default function DashboardPage() {
           <h1 className="card-title">Welcome, {user.firstName}!</h1>
           <p className="text-muted">Role: {user.role}</p>
         </div>
-        
+
         <div className="mb-4">
           <h2>Quick Actions</h2>
           <div className="d-flex gap-3">
-            <button 
-              onClick={() => router.push('/checklists')}
+            <button
+              onClick={() => push('/checklists')}
               className="btn btn-primary"
             >
               New Checklist
             </button>
-            <button 
-              onClick={() => router.push('/medications')}
+            <button
+              onClick={() => push('/medications')}
               className="btn btn-secondary"
             >
               View Medications
@@ -81,7 +106,13 @@ export default function DashboardPage() {
         <div className="card-header">
           <h2 className="card-title">Recent Medications</h2>
         </div>
-        
+
+        {loadError && (
+          <div className="alert alert-error" style={{ margin: '1rem' }}>
+            {loadError}
+          </div>
+        )}
+
         {loading ? (
           <div className="text-center">Loading medications...</div>
         ) : (
@@ -114,13 +145,13 @@ export default function DashboardPage() {
           grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
           gap: 1rem;
         }
-        
+
         .medication-details {
           display: flex;
           gap: 0.5rem;
           margin-top: 0.5rem;
         }
-        
+
         .badge {
           background-color: var(--color-info);
           color: white;
@@ -128,11 +159,11 @@ export default function DashboardPage() {
           border-radius: 1rem;
           font-size: 0.875rem;
         }
-        
+
         .d-flex {
           display: flex;
         }
-        
+
         .gap-3 {
           gap: 0.75rem;
         }

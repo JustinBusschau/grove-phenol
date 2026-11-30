@@ -22,6 +22,7 @@ pnpm --filter @phenol/web exec next lint                                # non-fi
 pnpm lint                                         # root lint; API script uses --fix, so review the diff afterwards
 pnpm --filter @phenol/api test:e2e                # e2e health tests; needs a live database, not run here
 docker compose -f docker-compose.dev.yml up -d    # local services from the repository root, not infra/docker
+bash scripts/backup-restore-drill.sh              # throwaway Docker dump/restore rehearsal; no credentials
 ```
 
 There is no repository format script. Prettier configuration exists in `.prettierrc`, so use `pnpm exec prettier` directly when formatting is needed.
@@ -33,7 +34,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 - `packages/config`: shared TypeScript configs (`base.json`, `nextjs.json`).
 - `packages/types`: shared interfaces; note that the API and web apps mostly define their own local types.
 - `infra/docker`: production and development Dockerfiles for both apps. There is no `infra/terraform` directory even though CI and docs refer to it.
-- `scripts`: setup, test, backup, restore and deployment shell scripts.
+- `scripts`: setup, test, backup, restore, deployment and safe local backup/restore drill shell scripts.
 - `docs`: setup/deployment/CI notes; `README.md` at the root is only a short project overview.
 
 ## Conventions

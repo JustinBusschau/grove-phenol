@@ -49,6 +49,12 @@ describe('auth helpers', () => {
       await expect(login(user.email, 'wrong')).rejects.toThrow('Invalid credentials')
     })
 
+    it('falls back to invalid credentials for a 401 with no message', async () => {
+      mockedAxios.post.mockRejectedValue({ response: { status: 401, data: {} } })
+
+      await expect(login(user.email, 'wrong')).rejects.toThrow('Invalid credentials')
+    })
+
     it('falls back to a generic API failure message', async () => {
       mockedAxios.post.mockRejectedValue({ response: { data: {} } })
 

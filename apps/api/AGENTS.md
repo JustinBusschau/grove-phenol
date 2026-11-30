@@ -34,8 +34,10 @@ pnpm --filter @phenol/api lint                        # ESLint with --fix; revie
 ## Conventions and gotchas
 
 - Controllers use `@UseGuards(JwtAuthGuard, RolesGuard)` and `@Roles('ADMIN', 'CLINICIAN')`; keep business logic in services.
-- Request bodies are validated by class-validator DTOs and the global `ValidationPipe`; keep DTOs in `dto/` directories.
-- Persist explicit state transitions and audit events for checklist actions. Audit events currently use a placeholder IP address and user agent, so treat that as unfinished work.
+- Request bodies are validated by class-validator DTOs and the global `ValidationPipe`; keep DTOs in `dto/` directories. DTO fields carry `@ApiProperty`/`@ApiPropertyOptional`, and protected routes document `401`/`403` plus route-specific `400`/`404`/`409` using `src/common/swagger/api-errors.ts`.
+- Checklist `patientId` is an opaque internal reference matching `^PT-[A-Z0-9-]{6,32}$`; never accept names, dates of birth, NHS numbers or MRNs. `CreateChecklistDto` enforces this.
+- Persist explicit state transitions and audit events for checklist actions. Each write and its audit event share one Prisma transaction. Audit IP addresses come only from Express `req.ip` with an explicit `TRUST_PROXY_HOPS` setting; never read client-supplied `X-Forwarded-For` or `CF-Connecting-IP` directly. User agents are stripped of control characters and capped at 300 characters.
+- Requests use an in-memory fixed-window rate limiter keyed on Express `req.ip`; health routes are exempt and `/auth/login` has a stricter bucket. The defaults suit one API process only, so use a shared store before scaling out. Swagger `/api/docs` is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION` is explicitly `true` or `1`.
 - `prisma:migrate` runs `prisma migrate dev`, not `migrate deploy`, and `.gitignore` ignores `prisma/migrations/`; raise this before using migrations in a deployment context.
 - The seed stores plaintext passwords until `scripts:hash-passwords` is run. Do not add real credentials to seed or test fixtures.
 - Do not run Git-writing commands from this package; `.windsurfrules` requires a human to handle them.

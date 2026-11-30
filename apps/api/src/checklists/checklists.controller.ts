@@ -1,9 +1,9 @@
-import { 
-  Controller, 
-  Get, 
-  Post, 
-  Put, 
-  Param, 
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
   Body,
   UseGuards,
   Request,
@@ -13,14 +13,17 @@ import { ChecklistsService } from './checklists.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
-
-interface AuthenticatedRequest {
-  user: {
-    id: string;
-    email: string;
-    role: string;
-  };
-}
+import { AuthenticatedRequest } from '../auth/types';
+import { Audit, AuditContext } from '../common/audit/audit-context';
+import {
+  ApiAuthenticatedRoute,
+  ApiInvalidRequest,
+  ApiMissingResource,
+  ApiStateConflict,
+} from '../common/swagger/api-errors';
+import { CreateChecklistDto } from './dto/create-checklist.dto';
+import { CompleteChecklistStepDto } from './dto/complete-checklist-step.dto';
+import { CancelChecklistDto } from './dto/cancel-checklist.dto';
 
 @ApiTags('checklists')
 @Controller('checklists')
@@ -31,7 +34,11 @@ export class ChecklistsController {
   @Get()
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Get all infusion checklists' })
-  @ApiResponse({ status: 200, description: 'Checklists retrieved successfully' })
+  @ApiAuthenticatedRoute()
+  @ApiResponse({
+    status: 200,
+    description: 'Checklists retrieved successfully',
+  })
   async findAll() {
     return this.checklistsService.findAll();
   }
@@ -39,8 +46,9 @@ export class ChecklistsController {
   @Get(':id')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Get checklist by ID with full details' })
+  @ApiAuthenticatedRoute()
   @ApiResponse({ status: 200, description: 'Checklist found' })
-  @ApiResponse({ status: 404, description: 'Checklist not found' })
+  @ApiMissingResource('Checklist not found')
   async findById(@Param('id') id: string) {
     return this.checklistsService.findById(id);
   }
@@ -48,42 +56,52 @@ export class ChecklistsController {
   @Post()
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Create new infusion checklist' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid checklist or non-identifying patient reference')
   @ApiResponse({ status: 201, description: 'Checklist created successfully' })
-  async create(@Body() data: {
-    patientId: string;
-    medicationId?: string;
-    notes?: string;
-  }, @Request() req: AuthenticatedRequest) {
-    return this.checklistsService.create({
-      ...data,
-      clinicianId: req.user.id,
-    });
+  async create(
+    @Body() data: CreateChecklistDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.checklistsService.create(data, req.user, audit);
   }
 
   @Put(':id/start')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Start infusion checklist' })
+  @ApiAuthenticatedRoute()
+  @ApiMissingResource('Checklist not found')
+  @ApiStateConflict('Checklist cannot be started from its current state')
   @ApiResponse({ status: 200, description: 'Checklist started successfully' })
-  @ApiResponse({ status: 404, description: 'Checklist not found' })
-  async startChecklist(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
-    return this.checklistsService.startChecklist(id, req.user.id);
+  async startChecklist(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.checklistsService.startChecklist(id, req.user, audit);
   }
 
   @Put(':id/steps/:stepId/complete')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Complete a checklist step' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid step notes')
+  @ApiMissingResource('Checklist or step not found')
+  @ApiStateConflict('Step is already complete or checklist is not active')
   @ApiResponse({ status: 200, description: 'Step completed successfully' })
-  @ApiResponse({ status: 404, description: 'Step not found' })
   async completeStep(
     @Param('id') checklistId: string,
     @Param('stepId') stepId: string,
-    @Body() data: { notes?: string },
-    @Request() req: AuthenticatedRequest
+    @Body() data: CompleteChecklistStepDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
     return this.checklistsService.completeStep(
-      checklistId, 
-      stepId, 
-      req.user.id, 
+      checklistId,
+      stepId,
+      req.user,
+      audit,
       data.notes
     );
   }
@@ -91,21 +109,41 @@ export class ChecklistsController {
   @Put(':id/complete')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Complete entire checklist' })
+  @ApiAuthenticatedRoute()
+  @ApiMissingResource('Checklist not found')
+  @ApiStateConflict('Checklist cannot be completed from its current state')
   @ApiResponse({ status: 200, description: 'Checklist completed successfully' })
-  @ApiResponse({ status: 400, description: 'Cannot complete checklist with incomplete steps' })
-  async completeChecklist(@Param('id') id: string, @Request() req: AuthenticatedRequest) {
-    return this.checklistsService.completeChecklist(id, req.user.id);
+  @ApiResponse({
+    status: 400,
+    description: 'Cannot complete checklist with incomplete steps',
+  })
+  async completeChecklist(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.checklistsService.completeChecklist(id, req.user, audit);
   }
 
   @Put(':id/cancel')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({ summary: 'Cancel checklist' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid cancellation reason')
+  @ApiMissingResource('Checklist not found')
+  @ApiStateConflict('Checklist cannot be cancelled from its current state')
   @ApiResponse({ status: 200, description: 'Checklist cancelled successfully' })
   async cancelChecklist(
     @Param('id') id: string,
-    @Body() data: { reason?: string },
-    @Request() req: AuthenticatedRequest
+    @Body() data: CancelChecklistDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
   ) {
-    return this.checklistsService.cancelChecklist(id, req.user.id, data.reason);
+    return this.checklistsService.cancelChecklist(
+      id,
+      req.user,
+      audit,
+      data.reason
+    );
   }
 }

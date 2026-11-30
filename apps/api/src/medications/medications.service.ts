@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.module';
+import { CreateMedicationDto } from './dto/create-medication.dto';
+import { UpdateMedicationDto } from './dto/update-medication.dto';
 
 @Injectable()
 export class MedicationsService {
@@ -25,24 +27,13 @@ export class MedicationsService {
     });
   }
 
-  async create(data: {
-    name: string;
-    description?: string;
-    concentration: string;
-    unit: string;
-  }) {
+  async create(data: CreateMedicationDto) {
     return this.prisma.medication.create({
       data,
     });
   }
 
-  async update(id: string, data: {
-    name?: string;
-    description?: string;
-    concentration?: string;
-    unit?: string;
-    isActive?: boolean;
-  }) {
+  async update(id: string, data: UpdateMedicationDto) {
     return this.prisma.medication.update({
       where: { id },
       data,

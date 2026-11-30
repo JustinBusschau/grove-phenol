@@ -2,39 +2,28 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:23001'
+import { login, saveAuthData } from '../../lib/auth'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
+  const [sessionExpired] = useState(() =>
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('expired')
+  )
   const router = useRouter()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
     setError('')
-    
+
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      })
-      
-      const data = await response.json()
-      
-      if (response.ok) {
-        localStorage.setItem('phenol_token', data.access_token)
-        localStorage.setItem('phenol_user', JSON.stringify(data.user))
-        router.push('/dashboard')
-      } else {
-        throw new Error(data.message || 'Login failed')
-      }
+      const result = await login(email, password)
+      saveAuthData(result.access_token, result.user)
+      router.push('/dashboard')
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Login failed')
     } finally {
@@ -47,13 +36,19 @@ export default function LoginPage() {
       <div className="card-header">
         <h1 className="card-title">Login</h1>
       </div>
-      
+
+      {sessionExpired && (
+        <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
+          Your session has expired. Please log in again.
+        </div>
+      )}
+
       {error && (
         <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
           {error}
         </div>
       )}
-      
+
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label htmlFor="email" className="form-label">
@@ -68,7 +63,7 @@ export default function LoginPage() {
             required
           />
         </div>
-        
+
         <div className="form-group">
           <label htmlFor="password" className="form-label">
             Password
@@ -82,7 +77,7 @@ export default function LoginPage() {
             required
           />
         </div>
-        
+
         <button
           type="submit"
           className="btn btn-primary"
