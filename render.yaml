@@ -57,3 +57,7 @@ services:
         value: '10000'
       - key: ENABLE_SWAGGER_IN_PRODUCTION
         value: 'false'
+      # Clinical workflow routes stay 404 until this is explicitly enabled by a
+      # human after paid always-on hosting and the backup rehearsal are done.
+      - key: ENABLE_WORKFLOW_ROUTES
+        value: 'false'

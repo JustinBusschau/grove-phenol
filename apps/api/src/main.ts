@@ -4,7 +4,11 @@ import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { Logger } from '@nestjs/common';
-import { isSwaggerEnabled, parseTrustProxyHops } from './config/environment';
+import {
+  areWorkflowRoutesEnabled,
+  isSwaggerEnabled,
+  parseTrustProxyHops,
+} from './config/environment';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -48,6 +52,11 @@ async function bootstrap() {
     ),
   });
 
+  const workflowRoutesEnabled = areWorkflowRoutesEnabled({
+    NODE_ENV: configService.get<string>('NODE_ENV'),
+    ENABLE_WORKFLOW_ROUTES: configService.get<string>('ENABLE_WORKFLOW_ROUTES'),
+  });
+
   if (swaggerEnabled) {
     const config = new DocumentBuilder()
       .setTitle('Phenol API')
@@ -75,6 +84,11 @@ async function bootstrap() {
     swaggerEnabled
       ? `API documentation available at: http://localhost:${port}/api/docs`
       : 'API documentation is disabled'
+  );
+  logger.log(
+    workflowRoutesEnabled
+      ? 'Workflow routes enabled'
+      : 'Workflow routes disabled'
   );
 }
 

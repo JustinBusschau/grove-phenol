@@ -64,6 +64,16 @@ export function isProduction(
   return config.NODE_ENV === 'production';
 }
 
+function isExplicitlyEnabled(
+  config: Record<string, unknown>,
+  name: string
+): boolean {
+  const value = String(config[name] ?? '')
+    .trim()
+    .toLowerCase();
+  return value === 'true' || value === '1';
+}
+
 export function isSwaggerEnabled(
   config: Record<string, unknown> = process.env
 ): boolean {
@@ -71,10 +81,21 @@ export function isSwaggerEnabled(
     return true;
   }
 
-  const value = String(config.ENABLE_SWAGGER_IN_PRODUCTION ?? '')
-    .trim()
-    .toLowerCase();
-  return value === 'true' || value === '1';
+  return isExplicitlyEnabled(config, 'ENABLE_SWAGGER_IN_PRODUCTION');
+}
+
+/**
+ * Workflow routes stay available locally. Production requires an explicit
+ * opt-in so clinical routes cannot be exposed by an ordinary deployment.
+ */
+export function areWorkflowRoutesEnabled(
+  config: Record<string, unknown> = process.env
+): boolean {
+  if (!isProduction(config)) {
+    return true;
+  }
+
+  return isExplicitlyEnabled(config, 'ENABLE_WORKFLOW_ROUTES');
 }
 
 export function validateEnvironment(

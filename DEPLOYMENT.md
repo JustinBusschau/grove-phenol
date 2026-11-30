@@ -14,13 +14,12 @@ The first verified production deployment was GitHub Actions run `46174373278` on
 
 Not live yet:
 
-- NestJS API hosting.
-- PostgreSQL/Neon database.
-- Authentication against a live API.
-- Medication, checklist, audit, or treatment workflows.
+- Medication, checklist, user and audit workflow routes in production; they remain 404 until `ENABLE_WORKFLOW_ROUTES` is explicitly enabled.
+- Paid always-on API hosting; Render Free still sleeps after 15 idle minutes.
+- A completed managed Neon backup/restore rehearsal.
 - Any claim that the clinical MVP is operational.
 
-The deployed static build uses `https://api.example.invalid` as the API hostname placeholder, so login is UI-only and cannot authenticate users yet.
+The deployed static build targets the live Render API at `https://phenol-api.onrender.com`; health and authentication are live, but clinical workflow routes are not.
 
 ## Required check
 
@@ -113,18 +112,30 @@ The pending change set addresses the blockers for this thin slice:
 - JWT signing and verification share one configured secret through `JwtModule.registerAsync`; no code fallback remains.
 - The seed hashes passwords, takes production bootstrap credentials from environment variables, and skips sample medications/checklist steps in production.
 - `render.yaml` starts the API via `apps/api/scripts/start.sh`, which runs `prisma migrate deploy` using Neon's direct connection, then seeds roles and bootstrap users with `NODE_ENV=production` over the pooled connection, and finally starts the API. This is idempotent and works on Render Free, which cannot open a Shell or reliably run `initialDeployHook`.
-- In production only the health and auth modules are registered; user, medication and checklist routes stay local-only.
+- In production only the health and auth modules are registered unless `ENABLE_WORKFLOW_ROUTES` is explicitly enabled; user, medication and checklist routes stay local-only by default.
 - `/health/ready` returns 503 on database failure without leaking raw database errors, while `/health/live` stays suitable for liveness checks.
 - Production CORS allows only `WEB_URL`; the Docker build context excludes local `.env` files.
 
 Known limitations of this slice:
 
-- On the pending hardening branch, audit events record a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. Write bodies use validated DTOs and Swagger documents bearer auth plus `400`/`401`/`403`/`404`/`409` responses. The web app clears local auth and redirects on `401`, and shows a permission error on `403`. These routes are still not registered in production, so the workflow API remains deferred until deliberately exposed.
-- The pending branch also applies a fixed-window rate limiter: 100 requests per minute per client IP, with a stricter 10 login attempts per 15 minutes. Health probes are exempt. It is in-memory and per process, which is adequate for the current single Render instance but requires a shared store before multiple instances or clinical hosting. Swagger `/api/docs` stays available in development and is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION=true` is set explicitly.
+- The hardening in `main` records a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. Write bodies use validated DTOs and Swagger documents bearer auth plus `400`/`401`/`403`/`404`/`409` responses. The web app clears local auth and redirects on `401`, and shows a permission error on `403`. These routes remain unregistered in production until deliberately exposed.
+- The API also applies a fixed-window rate limiter: 100 requests per minute per client IP, with a stricter 10 login attempts per 15 minutes. Health probes are exempt. It is in-memory and per process, which is adequate for the current single Render instance but requires a shared store before multiple instances or clinical hosting. Swagger `/api/docs` stays available in development and is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION=true` is set explicitly.
 - Patient identity is represented only by an opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`; names, dates of birth and other identifying values are rejected by `CreateChecklistDto`.
 - Render Free sleeps after 15 idle minutes and is not suitable as a production clinical host.
 
 The static web build now targets the live API through the repository-level `NEXT_PUBLIC_API_URL` variable. The published `/login` and `/dashboard` chunks contain `https://phenol-api.onrender.com` and no longer contain the `http://localhost:23001` fallback.
+
+## Controlled workflow exposure
+
+`ENABLE_WORKFLOW_ROUTES` is fail-closed in production. Outside production, users, medications and checklists are always registered so local development is unchanged. In production they are omitted unless the value is exactly `true` or `1`. The Render blueprint currently sets it to `false`, so the live API continues to return 404 for `/users`, `/medications` and `/checklists`.
+
+This slice only prepares the switch; it does not expose clinical workflows. Before enabling it, a human must:
+
+1. Move the API from Render Free to a paid always-on instance.
+2. Confirm `TRUST_PROXY_HOPS=1` on the Render service, not just in `render.yaml`.
+3. Complete the managed Neon backup/restore rehearsal in `BACKUP_RESTORE.md`.
+4. Record an explicit workflow-exposure decision and deployment approval.
+5. Smoke-test 401/403 handling, invalid state transitions, audit events, rate-limit headers and the no-PII rules after exposure.
 
 ## Completed setup
 
@@ -156,6 +167,7 @@ Remaining follow-ups:
 2. Keep explicit deployment approval deferred until the workflow API and paid hosting decisions are made; see `PHENOL-122`.
 3. Move the API to paid always-on compute before any clinician pilot.
 4. Complete the managed Neon backup/restore rehearsal from `BACKUP_RESTORE.md`; the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
+5. Keep `ENABLE_WORKFLOW_ROUTES=false` until items 3 and 4 are done and a human explicitly approves workflow exposure.
 
 ## Known repository conflicts
 

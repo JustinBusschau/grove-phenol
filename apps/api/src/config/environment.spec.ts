@@ -4,6 +4,7 @@ import {
   DEFAULT_RATE_LIMIT_MAX,
   DEFAULT_RATE_LIMIT_MAX_KEYS,
   DEFAULT_RATE_LIMIT_WINDOW_MS,
+  areWorkflowRoutesEnabled,
   isProduction,
   isSwaggerEnabled,
   parsePositiveInteger,
@@ -144,6 +145,47 @@ describe('isSwaggerEnabled', () => {
       isSwaggerEnabled({
         NODE_ENV: 'production',
         ENABLE_SWAGGER_IN_PRODUCTION: 'yes',
+      })
+    ).toBe(false);
+  });
+});
+
+describe('areWorkflowRoutesEnabled', () => {
+  it('enables workflow routes outside production by default', () => {
+    expect(areWorkflowRoutesEnabled({ NODE_ENV: 'development' })).toBe(true);
+    expect(areWorkflowRoutesEnabled({})).toBe(true);
+  });
+
+  it('disables workflow routes in production by default', () => {
+    expect(areWorkflowRoutesEnabled({ NODE_ENV: 'production' })).toBe(false);
+    expect(
+      areWorkflowRoutesEnabled({
+        NODE_ENV: 'production',
+        ENABLE_WORKFLOW_ROUTES: 'false',
+      })
+    ).toBe(false);
+  });
+
+  it('allows an explicit production opt-in', () => {
+    expect(
+      areWorkflowRoutesEnabled({
+        NODE_ENV: 'production',
+        ENABLE_WORKFLOW_ROUTES: 'true',
+      })
+    ).toBe(true);
+    expect(
+      areWorkflowRoutesEnabled({
+        NODE_ENV: 'production',
+        ENABLE_WORKFLOW_ROUTES: ' 1 ',
+      })
+    ).toBe(true);
+  });
+
+  it('does not enable workflow routes for an unrecognised opt-in', () => {
+    expect(
+      areWorkflowRoutesEnabled({
+        NODE_ENV: 'production',
+        ENABLE_WORKFLOW_ROUTES: 'yes',
       })
     ).toBe(false);
   });
