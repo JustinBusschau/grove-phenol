@@ -50,7 +50,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 
 - `.env` files are ignored locally and must never be committed or printed. Required names include `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `API_PORT`, `WEB_PORT`, `NEXT_PUBLIC_API_URL`, `SONAR_HOST_URL` and `SONAR_TOKEN`; use `.env.example` as the template.
 - Compose files live at the repository root. `scripts/setup.sh` uses `docker compose -f docker-compose.dev.yml`; ignore any older self-hosted EC2 instructions that still mention `cd infra/docker`.
-- Compose mounts `./init-db.sql`, which is currently an empty directory; `scripts/init-db.sql` is the actual SQL file.
+- `docker-compose.dev.yml` mounts `./scripts/init-db.sql` for database bootstrap. If a local `.env` still contains an example `JWT_SECRET`, rotate it before starting the API; `scripts/setup.sh` now does this automatically.
 - The seed writes plaintext passwords; `pnpm --filter @phenol/api scripts:hash-passwords` converts stored passwords to bcrypt hashes.
 - `.gitignore` ignores `prisma/migrations/`, so new Prisma migrations will not be staged normally.
 - `apps/web/tsconfig.tsbuildinfo` is tracked and is rewritten by `pnpm typecheck`; do not include incidental changes to it in unrelated work.

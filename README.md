@@ -24,7 +24,9 @@ bash scripts/setup.sh
 docker compose -f docker-compose.dev.yml up -d
 ```
 
-`scripts/setup.sh` installs dependencies, builds shared packages, generates a local `JWT_SECRET`, starts PostgreSQL, runs migrations and seeds development data. It changes `node_modules` and the lockfile, so review those changes before committing.
+`scripts/setup.sh` installs dependencies, builds shared packages, creates or rotates a local `JWT_SECRET`, starts PostgreSQL, runs migrations and seeds development data. It changes `node_modules` and the lockfile, so review those changes before committing.
+
+The API uses `JWT_SECRET`; there is no `JWT_TOKEN` variable. If you see a placeholder-secret error, rerun `bash scripts/setup.sh` to rotate it, then recreate the API container with `docker compose -f docker-compose.dev.yml up -d --force-recreate api`.
 
 Local endpoints:
 
