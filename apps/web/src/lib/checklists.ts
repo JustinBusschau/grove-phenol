@@ -16,6 +16,24 @@ export interface MedicationOption {
   unit: string;
 }
 
+export interface MedicationVariant {
+  id: string;
+  medicationId: string;
+  label: string;
+  packSize: string;
+  lotNumber: string;
+  expiry: string;
+  stockCount: number;
+  isActive: boolean;
+}
+
+export interface Medication extends MedicationOption {
+  description?: string | null;
+  isActive: boolean;
+  variants?: MedicationVariant[];
+  _count?: { processTemplates: number };
+}
+
 export interface ProcessStepTemplate {
   id: string;
   title: string;
@@ -55,6 +73,21 @@ export interface ChecklistAuditEvent {
   };
 }
 
+export interface ChecklistRunVariantSelection {
+  id: string;
+  variantId: string;
+  quantity: number;
+  lotNumber: string;
+  expiry: string;
+  administeredAt: string;
+  administeredBy: string;
+  variant?: {
+    id: string;
+    label: string;
+    packSize: string;
+  };
+}
+
 export interface ChecklistRun {
   id: string;
   status: ChecklistStatus;
@@ -70,6 +103,7 @@ export interface ChecklistRun {
   };
   steps?: ChecklistRunStep[];
   auditEvents?: ChecklistAuditEvent[];
+  variantSelections?: ChecklistRunVariantSelection[];
 }
 
 export const OPAQUE_PATIENT_REFERENCE = /^PT-[A-Z0-9-]{6,29}$/;

@@ -32,6 +32,13 @@ interface PrismaMocks {
     findUniqueOrThrow: jest.Mock;
     updateMany: jest.Mock;
   };
+  medicationVariant: {
+    findFirst: jest.Mock;
+    update: jest.Mock;
+  };
+  checklistRunVariantSelection: {
+    create: jest.Mock;
+  };
   auditEvent: {
     create: jest.Mock;
   };
@@ -78,6 +85,13 @@ describe('ChecklistsService', () => {
         count: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         updateMany: jest.fn(),
+      },
+      medicationVariant: {
+        findFirst: jest.fn(),
+        update: jest.fn(),
+      },
+      checklistRunVariantSelection: {
+        create: jest.fn(),
       },
       auditEvent: {
         create: jest.fn(),
@@ -681,6 +695,178 @@ describe('ChecklistsService', () => {
       ).rejects.toBeInstanceOf(ConflictException);
       expect(prismaMocks.checklistRun.findUniqueOrThrow).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('administerChecklist', () => {
+    const administerData = {
+      selections: [{ variantId: 'variant-1', quantity: 1 }],
+    };
+
+    const activeRunWithMedication = {
+      id: 'checklist-1',
+      status: ChecklistStatus.ACTIVE,
+      clinicianId: clinician.id,
+      template: {
+        medicationId: 'med-1',
+        medication: { id: 'med-1', name: 'Epinephrine 1mg/mL' },
+      },
+    };
+
+    it('records administration, decrements stock, snapshots lot/expiry and audits', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(
+        activeRunWithMedication
+      );
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
+        id: 'variant-1',
+        label: '5 mL vial',
+        stockCount: 5,
+        lotNumber: 'LOT-1',
+        expiry: '2027-06-30',
+      });
+      prismaMocks.medicationVariant.update.mockResolvedValue({});
+      prismaMocks.checklistRunVariantSelection.create.mockResolvedValue({});
+      prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
+        id: 'checklist-1',
+        variantSelections: [],
+      });
+
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).resolves.toEqual({ id: 'checklist-1', variantSelections: [] });
+
+      expect(prismaMocks.medicationVariant.update).toHaveBeenCalledWith({
+        where: { id: 'variant-1' },
+        data: { stockCount: { decrement: 1 } },
+      });
+      expect(
+        prismaMocks.checklistRunVariantSelection.create
+      ).toHaveBeenCalledWith({
+        data: {
+          runId: 'checklist-1',
+          variantId: 'variant-1',
+          quantity: 1,
+          lotNumber: 'LOT-1',
+          expiry: '2027-06-30',
+          administeredBy: clinician.id,
+        },
+      });
+      expectAuditEvent({
+        userId: clinician.id,
+        action: 'ADMINISTER_CHECKLIST_RUN',
+        resourceType: 'ChecklistRun',
+        resourceId: 'checklist-1',
+        checklistRunId: 'checklist-1',
+        newValues: {
+          medicationId: 'med-1',
+          selections: [{ variantId: 'variant-1', quantity: 1 }],
+        },
+      });
+    });
+
+    it('blocks insufficient stock', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(
+        activeRunWithMedication
+      );
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
+        id: 'variant-1',
+        label: '5 mL vial',
+        stockCount: 0,
+        lotNumber: 'LOT-1',
+        expiry: '2027-06-30',
+      });
+
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.medicationVariant.update).not.toHaveBeenCalled();
+      expect(
+        prismaMocks.checklistRunVariantSelection.create
+      ).not.toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects variant not found for medication', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(
+        activeRunWithMedication
+      );
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('rejects inactive run', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue({
+        ...activeRunWithMedication,
+        status: ChecklistStatus.DRAFT,
+      });
+
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects run with no medication', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue({
+        ...activeRunWithMedication,
+        template: { medicationId: null, medication: null },
+      });
+
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects missing run and other clinician', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(null);
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      prismaMocks.checklistRun.findUnique.mockResolvedValue({
+        ...activeRunWithMedication,
+        clinicianId: 'other-clinician',
+      });
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 });

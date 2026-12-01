@@ -157,6 +157,7 @@ describe('Medications pages', () => {
         concentration: '20 g/200 mL',
         unit: 'g',
         isActive: true,
+        variants: [],
       })
       .mockResolvedValueOnce({ id: 'med-1' });
 
@@ -178,5 +179,123 @@ describe('Medications pages', () => {
       })
     );
     expect(mockPush).toHaveBeenCalledWith('/medications');
+  });
+
+  it('adds, updates and deactivates a medication variant', async () => {
+    const variant = {
+      id: 'var-1',
+      label: '5 mL vial',
+      packSize: '5mL',
+      lotNumber: 'LOT-1',
+      expiry: '2027-06-30',
+      stockCount: 5,
+      isActive: true,
+    };
+    mockedApiRequest
+      .mockResolvedValueOnce({
+        id: 'med-1',
+        name: 'Epinephrine',
+        concentration: '1 mg/mL',
+        unit: 'mg',
+        isActive: true,
+        variants: [variant],
+      })
+      .mockResolvedValueOnce({ id: 'var-2' }) // create variant
+      .mockResolvedValueOnce({
+        id: 'med-1',
+        name: 'Epinephrine',
+        concentration: '1 mg/mL',
+        unit: 'mg',
+        isActive: true,
+        variants: [variant],
+      })
+      .mockResolvedValueOnce({ id: 'var-1' }) // update variant
+      .mockResolvedValueOnce({
+        id: 'med-1',
+        name: 'Epinephrine',
+        concentration: '1 mg/mL',
+        unit: 'mg',
+        isActive: true,
+        variants: [variant],
+      })
+      .mockResolvedValueOnce({}) // deactivate
+      .mockResolvedValueOnce({
+        id: 'med-1',
+        name: 'Epinephrine',
+        concentration: '1 mg/mL',
+        unit: 'mg',
+        isActive: true,
+        variants: [],
+      });
+
+    render(<EditMedicationPage />);
+
+    await screen.findByDisplayValue('5 mL vial');
+
+    fireEvent.change(screen.getByPlaceholderText(/Label \(e.g. 5 mL vial\)/i), {
+      target: { value: '3 mL vial' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Pack size \(e.g. 5mL\)/i), {
+      target: { value: '3mL' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Lot number/i), {
+      target: { value: 'LOT-2' },
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText(/Expiry \(e.g. 2027-06-30\)/i),
+      {
+        target: { value: '2028-01-01' },
+      }
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Stock count/i), {
+      target: { value: '3' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /add variant/i }));
+
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/medications/med-1/variants',
+        {
+          method: 'POST',
+          body: {
+            label: '3 mL vial',
+            packSize: '3mL',
+            lotNumber: 'LOT-2',
+            expiry: '2028-01-01',
+            stockCount: 3,
+          },
+        }
+      )
+    );
+
+    fireEvent.change(screen.getByLabelText('Stock count for var-1'), {
+      target: { value: '10' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save variant/i }));
+
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/medications/med-1/variants/var-1',
+        {
+          method: 'PUT',
+          body: {
+            label: '5 mL vial',
+            packSize: '5mL',
+            lotNumber: 'LOT-1',
+            expiry: '2027-06-30',
+            stockCount: 10,
+          },
+        }
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /deactivate/i }));
+
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/medications/med-1/variants/var-1',
+        { method: 'DELETE' }
+      )
+    );
   });
 });

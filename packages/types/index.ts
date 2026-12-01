@@ -33,6 +33,19 @@ export interface Patient {
   updatedAt: Date;
 }
 
+export interface MedicationVariant {
+  id: string;
+  medicationId: string;
+  label: string;
+  packSize: string;
+  lotNumber: string;
+  expiry: string;
+  stockCount: number;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface Medication {
   id: string;
   name: string;
@@ -40,6 +53,7 @@ export interface Medication {
   concentration: string;
   unit: string;
   isActive: boolean;
+  variants?: MedicationVariant[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,6 +82,19 @@ export interface ProcessTemplate {
 
 export type ChecklistStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
+export interface ChecklistRunVariantSelection {
+  id: string;
+  runId: string;
+  variantId: string;
+  quantity: number;
+  lotNumber: string;
+  expiry: string;
+  administeredAt: Date;
+  administeredBy: string;
+  variant?: MedicationVariant;
+  createdAt: Date;
+}
+
 export interface ChecklistRun {
   id: string;
   patientId: string;
@@ -81,6 +108,7 @@ export interface ChecklistRun {
   patient?: Patient;
   template?: ProcessTemplate;
   steps?: ChecklistRunStep[];
+  variantSelections?: ChecklistRunVariantSelection[];
   createdAt: Date;
   updatedAt: Date;
 }

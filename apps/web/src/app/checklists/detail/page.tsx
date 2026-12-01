@@ -10,7 +10,7 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import { ChecklistRun } from '../../../lib/checklists';
+import { ChecklistRun, MedicationVariant } from '../../../lib/checklists';
 
 function formatName(user?: { firstName: string; lastName: string }) {
   if (!user) return 'Unknown';
@@ -25,6 +25,13 @@ function ChecklistDetail() {
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
+  const [medicationVariants, setMedicationVariants] = useState<
+    MedicationVariant[]
+  >([]);
+  const [variantQuantities, setVariantQuantities] = useState<
+    Record<string, string>
+  >({});
+  const [administering, setAdministering] = useState(false);
   const { push } = useRouter();
 
   const fetchChecklist = useCallback(async () => {
@@ -36,6 +43,31 @@ function ChecklistDetail() {
         `/checklists/${encodeURIComponent(checklistId)}`
       );
       setChecklist(data);
+
+      const medicationId = data.template?.medication?.id;
+      if (medicationId) {
+        try {
+          const medication = await apiRequest<{
+            variants?: MedicationVariant[];
+          }>(`/medications/${encodeURIComponent(medicationId)}`);
+          const activeVariants = (medication.variants ?? []).filter(
+            (variant) => variant.isActive
+          );
+          setMedicationVariants(activeVariants);
+          setVariantQuantities((current) => {
+            const next: Record<string, string> = {};
+            for (const variant of activeVariants) {
+              next[variant.id] = current[variant.id] ?? '';
+            }
+            return next;
+          });
+        } catch {
+          setMedicationVariants([]);
+        }
+      } else {
+        setMedicationVariants([]);
+        setVariantQuantities({});
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
@@ -87,6 +119,76 @@ function ChecklistDetail() {
       setActionError(
         error instanceof Error ? error.message : 'Unable to update checklist'
       );
+    }
+  };
+
+  const handleAdminister = async () => {
+    if (!checklistId) return;
+
+    setActionError('');
+    setActionMessage('');
+
+    const selections = medicationVariants
+      .map((variant) => {
+        const raw = variantQuantities[variant.id] ?? '';
+        if (raw.trim() === '') return null;
+        const quantity = Number(raw);
+        return { variant, quantity };
+      })
+      .filter(
+        (value): value is { variant: MedicationVariant; quantity: number } =>
+          value !== null
+      );
+
+    if (selections.length === 0) {
+      setActionError('Select at least one variant quantity to administer.');
+      return;
+    }
+
+    for (const { variant, quantity } of selections) {
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        setActionError(
+          `Quantity for ${variant.label} must be a whole number of at least 1.`
+        );
+        return;
+      }
+      if (quantity > variant.stockCount) {
+        setActionError(
+          `Insufficient stock for ${variant.label}: ${variant.stockCount} available, ${quantity} requested.`
+        );
+        return;
+      }
+    }
+
+    setAdministering(true);
+    try {
+      await apiRequest(
+        `/checklists/${encodeURIComponent(checklistId)}/administer`,
+        {
+          method: 'POST',
+          body: {
+            selections: selections.map(({ variant, quantity }) => ({
+              variantId: variant.id,
+              quantity,
+            })),
+          },
+        }
+      );
+      setActionMessage('Medication administration recorded.');
+      setVariantQuantities({});
+      await fetchChecklist();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to record medication administration'
+      );
+    } finally {
+      setAdministering(false);
     }
   };
 
@@ -227,6 +329,124 @@ function ChecklistDetail() {
               </ol>
             )}
           </section>
+
+          {checklist.template.medication && (
+            <section className="card">
+              <h3 className="card-title">Medication Administration</h3>
+              <p className="text-muted">
+                {checklist.template.medication.name} (
+                {checklist.template.medication.concentration}{' '}
+                {checklist.template.medication.unit})
+              </p>
+
+              {checklist.variantSelections &&
+                checklist.variantSelections.length > 0 && (
+                  <div className="mb-3">
+                    <h4>Recorded administrations</h4>
+                    <ul className="audit-list">
+                      {checklist.variantSelections.map((selection) => (
+                        <li key={selection.id}>
+                          <strong>
+                            {selection.variant?.label ?? selection.variantId}
+                          </strong>{' '}
+                          {selection.variant?.packSize
+                            ? `(${selection.variant.packSize})`
+                            : ''}
+                          {' — '}
+                          {selection.quantity} pack
+                          {selection.quantity === 1 ? '' : 's'}
+                          <div className="text-muted">
+                            Lot {selection.lotNumber} | Expiry{' '}
+                            {selection.expiry} | Administered{' '}
+                            {new Date(
+                              selection.administeredAt
+                            ).toLocaleString()}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+              {checklist.status === 'ACTIVE' ? (
+                <div>
+                  <p className="text-muted">
+                    Select pack quantities from available stock. Stock is
+                    decremented when administration is recorded.
+                  </p>
+                  {medicationVariants.length === 0 ? (
+                    <p className="text-muted">
+                      No active variants are available for this medication.
+                    </p>
+                  ) : (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleAdminister();
+                      }}
+                    >
+                      <div className="step-list">
+                        {medicationVariants.map((variant) => (
+                          <div key={variant.id} className="step-item">
+                            <div>
+                              <strong>{variant.label}</strong>
+                              <p className="text-muted mb-0">
+                                Pack size: {variant.packSize} | Lot:{' '}
+                                {variant.lotNumber} | Expiry: {variant.expiry}
+                              </p>
+                              <p className="text-muted mb-0">
+                                In stock: {variant.stockCount} pack
+                                {variant.stockCount === 1 ? '' : 's'}
+                              </p>
+                            </div>
+                            <div>
+                              <label
+                                className="form-label"
+                                htmlFor={`variant-qty-${variant.id}`}
+                              >
+                                Packs to administer
+                              </label>
+                              <input
+                                id={`variant-qty-${variant.id}`}
+                                className="form-control"
+                                type="number"
+                                min={0}
+                                max={variant.stockCount}
+                                step={1}
+                                value={variantQuantities[variant.id] ?? ''}
+                                onChange={(event) =>
+                                  setVariantQuantities((current) => ({
+                                    ...current,
+                                    [variant.id]: event.target.value,
+                                  }))
+                                }
+                                disabled={
+                                  administering || variant.stockCount < 1
+                                }
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={administering}
+                      >
+                        {administering
+                          ? 'Recording administration...'
+                          : 'Record administration'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : (
+                <p className="text-muted">
+                  Medication can be administered when the checklist is active.
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="card">
             <h3 className="card-title">Audit Events</h3>

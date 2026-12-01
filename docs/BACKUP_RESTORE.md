@@ -63,11 +63,13 @@ SELECT
   (SELECT count(*) FROM users) || '|' ||
   (SELECT count(*) FROM roles) || '|' ||
   (SELECT count(*) FROM medications) || '|' ||
+  (SELECT count(*) FROM medication_variants) || '|' ||
   (SELECT count(*) FROM patients) || '|' ||
   (SELECT count(*) FROM process_templates) || '|' ||
   (SELECT count(*) FROM process_step_templates) || '|' ||
   (SELECT count(*) FROM checklist_runs) || '|' ||
   (SELECT count(*) FROM checklist_run_steps) || '|' ||
+  (SELECT count(*) FROM checklist_run_variant_selections) || '|' ||
   (SELECT count(*) FROM audit_events);
 
 SELECT md5(string_agg(row_text, ',' ORDER BY row_text))
@@ -75,11 +77,13 @@ FROM (
   SELECT 'u:' || id AS row_text FROM users
   UNION ALL SELECT 'r:' || id FROM roles
   UNION ALL SELECT 'm:' || id FROM medications
+  UNION ALL SELECT 'mv:' || id || ':' || "medicationId" || ':' || "stockCount"::text || ':' || "isActive"::text FROM medication_variants
   UNION ALL SELECT 'p:' || id || ':' || reference || ':' || status::text FROM patients
   UNION ALL SELECT 't:' || id || ':' || name || ':' || version::text || ':' || "isActive"::text FROM process_templates
   UNION ALL SELECT 'x:' || id || ':' || "templateId" || ':' || "order"::text FROM process_step_templates
   UNION ALL SELECT 'c:' || id || ':' || "patientId" || ':' || "templateId" || ':' || "templateVersion"::text || ':' || status::text FROM checklist_runs
   UNION ALL SELECT 's:' || id || ':' || "runId" || ':' || "order"::text FROM checklist_run_steps
+  UNION ALL SELECT 'vs:' || id || ':' || "runId" || ':' || "variantId" || ':' || quantity::text FROM checklist_run_variant_selections
   UNION ALL SELECT 'a:' || id || ':' || action || ':' || "resourceId" FROM audit_events
 ) AS rows;
 SQL

@@ -9,6 +9,7 @@ import { ChecklistStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
+import { AdministerChecklistDto } from './dto/administer-checklist.dto';
 import { CreateChecklistDto } from './dto/create-checklist.dto';
 
 const ALLOWED_TRANSITIONS: Record<ChecklistStatus, readonly ChecklistStatus[]> =
@@ -66,6 +67,18 @@ const runInclude = {
   },
   steps: {
     orderBy: { order: 'asc' as const },
+  },
+  variantSelections: {
+    include: {
+      variant: {
+        select: {
+          id: true,
+          label: true,
+          packSize: true,
+        },
+      },
+    },
+    orderBy: { createdAt: 'asc' as const },
   },
 } satisfies Prisma.ChecklistRunInclude;
 
@@ -387,6 +400,104 @@ export class ChecklistsService {
       );
 
       return updated;
+    });
+  }
+
+  async administerChecklist(
+    id: string,
+    data: AdministerChecklistDto,
+    actor: AuthenticatedUser,
+    audit: AuditContext
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const checklist = await tx.checklistRun.findUnique({
+        where: { id },
+        include: {
+          template: {
+            select: {
+              medicationId: true,
+              medication: { select: { id: true, name: true } },
+            },
+          },
+        },
+      });
+
+      if (!checklist) {
+        throw new NotFoundException(`Checklist ${id} was not found`);
+      }
+      if (actor.role !== 'ADMIN' && checklist.clinicianId !== actor.id) {
+        throw new ForbiddenException(
+          'You cannot act on a checklist owned by another clinician'
+        );
+      }
+      if (checklist.status !== ChecklistStatus.ACTIVE) {
+        throw new ConflictException(
+          `Cannot administer medication for a checklist in ${checklist.status} state`
+        );
+      }
+      const medicationId = checklist.template.medicationId;
+      if (!medicationId) {
+        throw new BadRequestException(
+          'This checklist run has no medication to administer'
+        );
+      }
+
+      for (const selection of data.selections) {
+        const variant = await tx.medicationVariant.findFirst({
+          where: {
+            id: selection.variantId,
+            medicationId,
+            isActive: true,
+          },
+        });
+        if (!variant) {
+          throw new NotFoundException(
+            `Active medication variant ${selection.variantId} was not found for this medication`
+          );
+        }
+        if (variant.stockCount < selection.quantity) {
+          throw new ConflictException(
+            `Insufficient stock for variant ${variant.label}: ${variant.stockCount} available, ${selection.quantity} requested`
+          );
+        }
+
+        await tx.medicationVariant.update({
+          where: { id: variant.id },
+          data: { stockCount: { decrement: selection.quantity } },
+        });
+
+        await tx.checklistRunVariantSelection.create({
+          data: {
+            runId: id,
+            variantId: variant.id,
+            quantity: selection.quantity,
+            lotNumber: variant.lotNumber,
+            expiry: variant.expiry,
+            administeredBy: actor.id,
+          },
+        });
+      }
+
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: actor.id,
+          action: 'ADMINISTER_CHECKLIST_RUN',
+          resourceType: 'ChecklistRun',
+          resourceId: id,
+          checklistRunId: id,
+          newValues: {
+            medicationId,
+            selections: data.selections,
+          },
+        },
+        audit
+      );
+
+      return tx.checklistRun.findUniqueOrThrow({
+        where: { id },
+        include: runInclude,
+      });
     });
   }
 

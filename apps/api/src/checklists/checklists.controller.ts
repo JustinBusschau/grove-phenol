@@ -23,6 +23,7 @@ import {
 } from '../common/swagger/api-errors';
 import { CreateChecklistDto } from './dto/create-checklist.dto';
 import { CompleteChecklistStepDto } from './dto/complete-checklist-step.dto';
+import { AdministerChecklistDto } from './dto/administer-checklist.dto';
 import { CancelChecklistDto } from './dto/cancel-checklist.dto';
 
 @ApiTags('checklists')
@@ -158,6 +159,33 @@ export class ChecklistsController {
       req.user,
       audit,
       data.reason
+    );
+  }
+
+  @Post(':id/administer')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({
+    summary: 'Record medication variants administered for a run',
+  })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid variant selection payload')
+  @ApiMissingResource('Checklist run or variant not found')
+  @ApiStateConflict('Run not active or insufficient stock')
+  @ApiResponse({
+    status: 201,
+    description: 'Medication administration recorded successfully',
+  })
+  async administerChecklist(
+    @Param('id') id: string,
+    @Body() data: AdministerChecklistDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.checklistsService.administerChecklist(
+      id,
+      data,
+      req.user,
+      audit
     );
   }
 }

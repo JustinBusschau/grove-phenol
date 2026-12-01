@@ -60,19 +60,39 @@ model Patient {
 }
 
 model Medication {
-  id           String  @id @default(cuid())
-  name         String
-  description  String?
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
   concentration String
-  unit         String
-  isActive     Boolean @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  unit          String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   // Relations
   processTemplates ProcessTemplate[]
+  variants         MedicationVariant[]
 
   @@map("medications")
+}
+
+model MedicationVariant {
+  id         String   @id @default(cuid())
+  medicationId String
+  label      String
+  packSize   String
+  lotNumber  String
+  expiry     String
+  stockCount Int      @default(0)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  medication Medication                     @relation(fields: [medicationId], references: [id])
+  selections ChecklistRunVariantSelection[]
+
+  @@map("medication_variants")
 }
 
 // A reusable process definition, e.g. "SCIg infusion" or "standard obs".
@@ -126,11 +146,12 @@ model ChecklistRun {
   updatedAt       DateTime        @updatedAt
 
   // Relations
-  patient     Patient             @relation(fields: [patientId], references: [id])
-  template    ProcessTemplate     @relation(fields: [templateId], references: [id])
-  clinician   User                @relation(fields: [clinicianId], references: [id])
-  steps       ChecklistRunStep[]
-  auditEvents AuditEvent[]
+  patient           Patient                        @relation(fields: [patientId], references: [id])
+  template          ProcessTemplate                @relation(fields: [templateId], references: [id])
+  clinician         User                           @relation(fields: [clinicianId], references: [id])
+  steps             ChecklistRunStep[]
+  auditEvents       AuditEvent[]
+  variantSelections ChecklistRunVariantSelection[]
 
   @@map("checklist_runs")
 }
@@ -154,6 +175,24 @@ model ChecklistRunStep {
 
   @@unique([runId, order])
   @@map("checklist_run_steps")
+}
+
+model ChecklistRunVariantSelection {
+  id             String   @id @default(cuid())
+  runId          String
+  variantId      String
+  quantity       Int
+  lotNumber      String
+  expiry         String
+  administeredAt DateTime @default(now())
+  administeredBy String
+  createdAt      DateTime @default(now())
+
+  // Relations
+  run     ChecklistRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  variant MedicationVariant @relation(fields: [variantId], references: [id])
+
+  @@map("checklist_run_variant_selections")
 }
 
 model AuditEvent {

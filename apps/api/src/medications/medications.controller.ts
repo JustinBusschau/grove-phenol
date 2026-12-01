@@ -21,7 +21,9 @@ import {
   ApiMissingResource,
 } from '../common/swagger/api-errors';
 import { CreateMedicationDto } from './dto/create-medication.dto';
+import { CreateMedicationVariantDto } from './dto/create-medication-variant.dto';
 import { UpdateMedicationDto } from './dto/update-medication.dto';
+import { UpdateMedicationVariantDto } from './dto/update-medication-variant.dto';
 import { MedicationsService } from './medications.service';
 
 @ApiTags('medications')
@@ -95,5 +97,69 @@ export class MedicationsController {
     @Audit() audit: AuditContext
   ) {
     return this.medicationsService.deactivate(id, req.user, audit);
+  }
+
+  @Post(':id/variants')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({ summary: 'Create a medication variant (pack size/stock)' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid variant payload')
+  @ApiMissingResource('Medication not found')
+  @ApiResponse({ status: 201, description: 'Variant created successfully' })
+  async createVariant(
+    @Param('id') medicationId: string,
+    @Body() data: CreateMedicationVariantDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.createVariant(
+      medicationId,
+      data,
+      req.user,
+      audit
+    );
+  }
+
+  @Put(':id/variants/:variantId')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({ summary: 'Update a medication variant' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid variant update payload')
+  @ApiMissingResource('Medication or variant not found')
+  @ApiResponse({ status: 200, description: 'Variant updated successfully' })
+  async updateVariant(
+    @Param('id') medicationId: string,
+    @Param('variantId') variantId: string,
+    @Body() data: UpdateMedicationVariantDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.updateVariant(
+      medicationId,
+      variantId,
+      data,
+      req.user,
+      audit
+    );
+  }
+
+  @Delete(':id/variants/:variantId')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Deactivate a medication variant' })
+  @ApiAuthenticatedRoute()
+  @ApiMissingResource('Medication or variant not found')
+  @ApiResponse({ status: 200, description: 'Variant deactivated successfully' })
+  async deactivateVariant(
+    @Param('id') medicationId: string,
+    @Param('variantId') variantId: string,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.deactivateVariant(
+      medicationId,
+      variantId,
+      req.user,
+      audit
+    );
   }
 }

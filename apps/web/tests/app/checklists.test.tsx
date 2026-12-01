@@ -544,5 +544,91 @@ describe('checklist pages', () => {
 
       expect(await screen.findByText('offline')).toBeInTheDocument();
     });
+
+    it('records medication administration for active runs with variants', async () => {
+      let administered = false;
+      const selection = {
+        id: 'sel-1',
+        variantId: 'var-1',
+        quantity: 1,
+        lotNumber: 'LOT-1',
+        expiry: '2027-06-30',
+        administeredAt: '2026-01-02T10:00:00.000Z',
+        administeredBy: 'user-1',
+        variant: { id: 'var-1', label: '5 mL vial', packSize: '5mL' },
+      };
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method)
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              template: {
+                ...detailChecklist.template,
+                medication: {
+                  id: 'med-1',
+                  name: 'Epinephrine',
+                  concentration: '1 mg/mL',
+                  unit: 'mg',
+                },
+              },
+              variantSelections: administered ? [selection] : [],
+            };
+          if (path === '/medications/med-1' && !options?.method)
+            return {
+              id: 'med-1',
+              variants: [
+                {
+                  id: 'var-1',
+                  medicationId: 'med-1',
+                  label: '5 mL vial',
+                  packSize: '5mL',
+                  lotNumber: 'LOT-1',
+                  expiry: '2027-06-30',
+                  stockCount: administered ? 2 : 3,
+                  isActive: true,
+                },
+              ],
+            };
+          if (
+            path === '/checklists/checklist-1/administer' &&
+            options?.method === 'POST'
+          ) {
+            administered = true;
+            return {};
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      expect(
+        await screen.findByText(/Medication Administration/i)
+      ).toBeInTheDocument();
+      const qtyInput = await screen.findByLabelText(/Packs to administer/i);
+      fireEvent.change(qtyInput, { target: { value: '1' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: /record administration/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/administer',
+          {
+            method: 'POST',
+            body: { selections: [{ variantId: 'var-1', quantity: 1 }] },
+          }
+        )
+      );
+      expect(
+        await screen.findByText(/Medication administration recorded/i)
+      ).toBeInTheDocument();
+      expect(
+        await screen.findByText(/Recorded administrations/i)
+      ).toBeInTheDocument();
+      expect(screen.getAllByText(/LOT-1/).length).toBeGreaterThan(0);
+    });
   });
 });

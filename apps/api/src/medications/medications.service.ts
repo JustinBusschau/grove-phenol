@@ -4,7 +4,9 @@ import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CreateMedicationDto } from './dto/create-medication.dto';
+import { CreateMedicationVariantDto } from './dto/create-medication-variant.dto';
 import { UpdateMedicationDto } from './dto/update-medication.dto';
+import { UpdateMedicationVariantDto } from './dto/update-medication-variant.dto';
 
 interface AuditEventData {
   userId: string;
@@ -37,6 +39,10 @@ export class MedicationsService {
     const medication = await this.prisma.medication.findUnique({
       where: { id },
       include: {
+        variants: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'asc' },
+        },
         processTemplates: {
           where: { isActive: true },
           orderBy: { updatedAt: 'desc' },
@@ -151,6 +157,142 @@ export class MedicationsService {
         audit
       );
       return medication;
+    });
+  }
+
+  async createVariant(
+    medicationId: string,
+    data: CreateMedicationVariantDto,
+    user: AuthenticatedUser,
+    audit: AuditContext
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const medication = await tx.medication.findUnique({
+        where: { id: medicationId },
+      });
+      if (!medication) {
+        throw new NotFoundException(`Medication ${medicationId} was not found`);
+      }
+
+      const variant = await tx.medicationVariant.create({
+        data: {
+          medicationId,
+          label: data.label,
+          packSize: data.packSize,
+          lotNumber: data.lotNumber,
+          expiry: data.expiry,
+          stockCount: data.stockCount,
+          isActive: data.isActive ?? true,
+        },
+      });
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: user.id,
+          action: 'CREATE_MEDICATION_VARIANT',
+          resourceType: 'MedicationVariant',
+          resourceId: variant.id,
+          newValues: {
+            id: variant.id,
+            medicationId,
+            label: variant.label,
+            packSize: variant.packSize,
+            lotNumber: variant.lotNumber,
+            expiry: variant.expiry,
+            stockCount: variant.stockCount,
+            isActive: variant.isActive,
+          },
+        },
+        audit
+      );
+      return variant;
+    });
+  }
+
+  async updateVariant(
+    medicationId: string,
+    variantId: string,
+    data: UpdateMedicationVariantDto,
+    user: AuthenticatedUser,
+    audit: AuditContext
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.medicationVariant.findFirst({
+        where: { id: variantId, medicationId },
+      });
+      if (!existing) {
+        throw new NotFoundException(
+          `Medication variant ${variantId} was not found`
+        );
+      }
+
+      const variant = await tx.medicationVariant.update({
+        where: { id: variantId },
+        data,
+      });
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: user.id,
+          action: 'UPDATE_MEDICATION_VARIANT',
+          resourceType: 'MedicationVariant',
+          resourceId: variant.id,
+          oldValues: {
+            label: existing.label,
+            packSize: existing.packSize,
+            lotNumber: existing.lotNumber,
+            expiry: existing.expiry,
+            stockCount: existing.stockCount,
+            isActive: existing.isActive,
+          },
+          newValues: {
+            label: variant.label,
+            packSize: variant.packSize,
+            lotNumber: variant.lotNumber,
+            expiry: variant.expiry,
+            stockCount: variant.stockCount,
+            isActive: variant.isActive,
+          },
+        },
+        audit
+      );
+      return variant;
+    });
+  }
+
+  async deactivateVariant(
+    medicationId: string,
+    variantId: string,
+    user: AuthenticatedUser,
+    audit: AuditContext
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.medicationVariant.findFirst({
+        where: { id: variantId, medicationId },
+      });
+      if (!existing) {
+        throw new NotFoundException(
+          `Medication variant ${variantId} was not found`
+        );
+      }
+
+      const variant = await tx.medicationVariant.update({
+        where: { id: variantId },
+        data: { isActive: false },
+      });
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: user.id,
+          action: 'DEACTIVATE_MEDICATION_VARIANT',
+          resourceType: 'MedicationVariant',
+          resourceId: variant.id,
+          oldValues: { isActive: existing.isActive },
+          newValues: { isActive: variant.isActive },
+        },
+        audit
+      );
+      return variant;
     });
   }
 
