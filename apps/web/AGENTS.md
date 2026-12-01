@@ -19,7 +19,7 @@ pnpm --filter @phenol/web lint     # next lint, defined
 
 ## Layout
 
-- `src/app`: route pages, `layout.tsx` and global CSS. Checklist runs are listed at `/checklists`, created at `/checklists/new` and viewed at `/checklists/detail?checklist=<id>`; the detail route uses a query string so it survives the static export (do not add `/checklists/[id]`). Patients are listed and searched at `/patients` and created at `/patients/new`. Generic process templates are listed at `/process-templates` and created at `/process-templates/new`.
+- `src/app`: route pages, `layout.tsx` and global CSS. Checklist runs are listed at `/checklists`, created at `/checklists/new` and viewed at `/checklists/detail?checklist=<id>`; the detail route uses a query string so it survives the static export (do not add `/checklists/[id]`). Patients are listed and searched at `/patients` and created at `/patients/new`. Generic process templates are listed at `/process-templates` and created at `/process-templates/new`. Active medications are listed at `/medications`, created at `/medications/new`, and edited at `/medications/edit?medication=<id>`; the edit route uses a query string for static-export compatibility.
 - `src/components/Nav.tsx`: navigation and logout UI.
 - `src/lib/auth.ts`: API calls and localStorage token/user helpers.
 - `tests/components`: Jest/Testing Library component tests; Jest is configured through `next/jest`.

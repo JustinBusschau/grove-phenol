@@ -121,15 +121,20 @@ describe('MedicationsController', () => {
 
     await controller.findAll();
     await controller.findById('med-1');
-    await controller.create(createData);
-    await controller.update('med-1', updateData);
-    await controller.deactivate('med-1');
+    await controller.create(createData, request as never, audit);
+    await controller.update('med-1', updateData, request as never, audit);
+    await controller.deactivate('med-1', request as never, audit);
 
     expect(service.findAll).toHaveBeenCalled();
     expect(service.findById).toHaveBeenCalledWith('med-1');
-    expect(service.create).toHaveBeenCalledWith(createData);
-    expect(service.update).toHaveBeenCalledWith('med-1', updateData);
-    expect(service.deactivate).toHaveBeenCalledWith('med-1');
+    expect(service.create).toHaveBeenCalledWith(createData, actor, audit);
+    expect(service.update).toHaveBeenCalledWith(
+      'med-1',
+      updateData,
+      actor,
+      audit
+    );
+    expect(service.deactivate).toHaveBeenCalledWith('med-1', actor, audit);
   });
 });
 

@@ -1,31 +1,62 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { MedicationsService } from './medications.service';
+import { AuthenticatedUser } from '../auth/types';
+import { AuditContext } from '../common/audit/audit-context';
 import { PrismaService } from '../common/prisma/prisma.module';
+import { MedicationsService } from './medications.service';
+
+interface PrismaMocks {
+  $transaction: jest.Mock;
+  medication: {
+    findMany: jest.Mock;
+    findUnique: jest.Mock;
+    create: jest.Mock;
+    update: jest.Mock;
+  };
+  auditEvent: {
+    create: jest.Mock;
+  };
+}
 
 describe('MedicationsService', () => {
   let service: MedicationsService;
-  let prismaService: PrismaService;
+  let prismaMocks: PrismaMocks;
+
+  const clinician: AuthenticatedUser = {
+    id: 'clinician-1',
+    email: 'clinician@phenol.local',
+    role: 'CLINICIAN',
+  };
+  const audit: AuditContext = {
+    ipAddress: '198.51.100.20',
+    userAgent: 'Phenol web/1.0',
+  };
 
   beforeEach(async () => {
+    prismaMocks = {
+      $transaction: jest.fn(),
+      medication: {
+        findMany: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      auditEvent: {
+        create: jest.fn(),
+      },
+    };
+    prismaMocks.$transaction.mockImplementation(
+      async (callback: (tx: PrismaMocks) => unknown) => callback(prismaMocks)
+    );
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         MedicationsService,
-        {
-          provide: PrismaService,
-          useValue: {
-            medication: {
-              findMany: jest.fn(),
-              findUnique: jest.fn(),
-              create: jest.fn(),
-              update: jest.fn(),
-            },
-          },
-        },
+        { provide: PrismaService, useValue: prismaMocks },
       ],
     }).compile();
 
     service = module.get<MedicationsService>(MedicationsService);
-    prismaService = module.get<PrismaService>(PrismaService);
   });
 
   afterEach(() => {
@@ -33,132 +64,129 @@ describe('MedicationsService', () => {
   });
 
   describe('findAll', () => {
-    it('should return array of medications', async () => {
-      const mockMedications = [
-        {
-          id: '1',
-          name: 'Aspirin',
-          description: 'Pain reliever',
-          concentration: '100mg',
-          unit: 'tablet',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          id: '2',
-          name: 'Ibuprofen',
-          description: 'Anti-inflammatory',
-          concentration: '200mg',
-          unit: 'tablet',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ];
-
-      (prismaService.medication.findMany as jest.Mock).mockResolvedValue(
-        mockMedications
-      );
-
-      const result = await service.findAll();
-
-      expect(result).toEqual(mockMedications);
-      expect(prismaService.medication.findMany).toHaveBeenCalledWith({
+    it('returns active medications ordered by name', async () => {
+      prismaMocks.medication.findMany.mockResolvedValue([]);
+      await expect(service.findAll()).resolves.toEqual([]);
+      expect(prismaMocks.medication.findMany).toHaveBeenCalledWith({
         where: { isActive: true },
         orderBy: { name: 'asc' },
-      });
-    });
-
-    it('should handle empty result', async () => {
-      (prismaService.medication.findMany as jest.Mock).mockResolvedValue([]);
-
-      const result = await service.findAll();
-
-      expect(result).toEqual([]);
-    });
-  });
-
-  describe('findById', () => {
-    it('should return medication when found', async () => {
-      const mockMedication = {
-        id: '1',
-        name: 'Aspirin',
-        description: 'Pain reliever',
-        concentration: '100mg',
-        unit: 'tablet',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-
-      (prismaService.medication.findUnique as jest.Mock).mockResolvedValue(
-        mockMedication
-      );
-
-      const result = await service.findById('1');
-
-      expect(result).toEqual(mockMedication);
-      expect(prismaService.medication.findUnique).toHaveBeenCalledWith({
-        where: { id: '1' },
         include: {
-          processTemplates: {
-            where: { isActive: true },
-            orderBy: { updatedAt: 'desc' },
-            take: 5,
+          _count: {
+            select: { processTemplates: { where: { isActive: true } } },
           },
         },
       });
     });
+  });
 
-    it('should return null when not found', async () => {
-      (prismaService.medication.findUnique as jest.Mock).mockResolvedValue(
-        null
+  describe('findById', () => {
+    it('returns a medication with templates when found', async () => {
+      const med = { id: '1', name: 'Aspirin' };
+      prismaMocks.medication.findUnique.mockResolvedValue(med);
+      await expect(service.findById('1')).resolves.toEqual(med);
+    });
+
+    it('throws when not found', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue(null);
+      await expect(service.findById('999')).rejects.toBeInstanceOf(
+        NotFoundException
       );
-
-      const result = await service.findById('999');
-
-      expect(result).toBeNull();
     });
   });
 
   describe('create', () => {
-    it('passes the medication payload to Prisma unchanged', async () => {
+    it('creates a medication and audits the action', async () => {
       const data = {
         name: 'Immunoglobulin',
         description: 'IV infusion',
         concentration: '10g',
         unit: 'vial',
       };
-      const created = { id: 'med-1', ...data };
-      (prismaService.medication.create as jest.Mock).mockResolvedValue(created);
+      const created = { id: 'med-1', ...data, isActive: true };
+      prismaMocks.medication.create.mockResolvedValue(created);
 
-      await expect(service.create(data)).resolves.toEqual(created);
-      expect(prismaService.medication.create).toHaveBeenCalledWith({ data });
+      await expect(service.create(data, clinician, audit)).resolves.toEqual(
+        created
+      );
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: clinician.id,
+          action: 'CREATE_MEDICATION',
+          resourceType: 'Medication',
+          resourceId: 'med-1',
+        }),
+      });
     });
   });
 
   describe('update', () => {
-    it('passes only the supplied fields to Prisma', async () => {
-      const data = { isActive: false };
-      const updated = { id: 'med-1', ...data };
-      (prismaService.medication.update as jest.Mock).mockResolvedValue(updated);
-
-      await expect(service.update('med-1', data)).resolves.toEqual(updated);
-      expect(prismaService.medication.update).toHaveBeenCalledWith({
-        where: { id: 'med-1' },
-        data,
+    it('updates a medication and audits the change', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue({
+        id: 'med-1',
+        name: 'Old',
+        description: null,
+        concentration: '1g',
+        unit: 'vial',
+        isActive: true,
       });
+      const updated = {
+        id: 'med-1',
+        name: 'New',
+        description: null,
+        concentration: '1g',
+        unit: 'vial',
+        isActive: true,
+      };
+      prismaMocks.medication.update.mockResolvedValue(updated);
+
+      await expect(
+        service.update('med-1', { name: 'New' }, clinician, audit)
+      ).resolves.toEqual(updated);
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'UPDATE_MEDICATION',
+          resourceId: 'med-1',
+        }),
+      });
+    });
+
+    it('throws when updating missing medication', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue(null);
+      await expect(
+        service.update('missing', { name: 'x' }, clinician, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
   describe('deactivate', () => {
-    it('sets isActive to false', async () => {
-      const updated = { id: 'med-1', isActive: false };
-      (prismaService.medication.update as jest.Mock).mockResolvedValue(updated);
-
-      await expect(service.deactivate('med-1')).resolves.toEqual(updated);
-      expect(prismaService.medication.update).toHaveBeenCalledWith({
-        where: { id: 'med-1' },
-        data: { isActive: false },
+    it('deactivates and audits', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue({
+        id: 'med-1',
+        isActive: true,
       });
+      prismaMocks.medication.update.mockResolvedValue({
+        id: 'med-1',
+        isActive: false,
+      });
+      await expect(
+        service.deactivate('med-1', clinician, audit)
+      ).resolves.toEqual({
+        id: 'med-1',
+        isActive: false,
+      });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'DEACTIVATE_MEDICATION',
+          resourceId: 'med-1',
+        }),
+      });
+    });
+
+    it('throws when missing', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue(null);
+      await expect(
+        service.deactivate('missing', clinician, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 });

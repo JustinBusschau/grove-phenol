@@ -1,18 +1,20 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
+  Param,
   Post,
   Put,
-  Delete,
-  Param,
-  Body,
+  Request,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { MedicationsService } from './medications.service';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { AuthenticatedRequest } from '../auth/types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Audit, AuditContext } from '../common/audit/audit-context';
 import {
   ApiAuthenticatedRoute,
   ApiInvalidRequest,
@@ -20,6 +22,7 @@ import {
 } from '../common/swagger/api-errors';
 import { CreateMedicationDto } from './dto/create-medication.dto';
 import { UpdateMedicationDto } from './dto/update-medication.dto';
+import { MedicationsService } from './medications.service';
 
 @ApiTags('medications')
 @Controller('medications')
@@ -53,8 +56,12 @@ export class MedicationsController {
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid medication payload')
   @ApiResponse({ status: 201, description: 'Medication created successfully' })
-  async create(@Body() data: CreateMedicationDto) {
-    return this.medicationsService.create(data);
+  async create(
+    @Body() data: CreateMedicationDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.create(data, req.user, audit);
   }
 
   @Put(':id')
@@ -64,8 +71,13 @@ export class MedicationsController {
   @ApiInvalidRequest('Invalid medication update payload')
   @ApiResponse({ status: 200, description: 'Medication updated successfully' })
   @ApiMissingResource('Medication not found')
-  async update(@Param('id') id: string, @Body() data: UpdateMedicationDto) {
-    return this.medicationsService.update(id, data);
+  async update(
+    @Param('id') id: string,
+    @Body() data: UpdateMedicationDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.update(id, data, req.user, audit);
   }
 
   @Delete(':id')
@@ -77,7 +89,11 @@ export class MedicationsController {
     description: 'Medication deactivated successfully',
   })
   @ApiMissingResource('Medication not found')
-  async deactivate(@Param('id') id: string) {
-    return this.medicationsService.deactivate(id);
+  async deactivate(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.deactivate(id, req.user, audit);
   }
 }
