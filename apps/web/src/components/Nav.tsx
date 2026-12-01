@@ -37,6 +37,8 @@ export default function Nav() {
         <>
           <a href="/dashboard">Dashboard</a>
           <a href="/checklists">Checklists</a>
+          <a href="/patients">Patients</a>
+          <a href="/process-templates">Process templates</a>
           <button
             onClick={handleLogout}
             className="nav-link"

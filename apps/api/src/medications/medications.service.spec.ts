@@ -55,7 +55,9 @@ describe('MedicationsService', () => {
         },
       ];
 
-      (prismaService.medication.findMany as jest.Mock).mockResolvedValue(mockMedications);
+      (prismaService.medication.findMany as jest.Mock).mockResolvedValue(
+        mockMedications
+      );
 
       const result = await service.findAll();
 
@@ -87,7 +89,9 @@ describe('MedicationsService', () => {
         updatedAt: new Date(),
       };
 
-      (prismaService.medication.findUnique as jest.Mock).mockResolvedValue(mockMedication);
+      (prismaService.medication.findUnique as jest.Mock).mockResolvedValue(
+        mockMedication
+      );
 
       const result = await service.findById('1');
 
@@ -95,9 +99,9 @@ describe('MedicationsService', () => {
       expect(prismaService.medication.findUnique).toHaveBeenCalledWith({
         where: { id: '1' },
         include: {
-          checklists: {
-            where: { status: { not: 'CANCELLED' } },
-            orderBy: { createdAt: 'desc' },
+          processTemplates: {
+            where: { isActive: true },
+            orderBy: { updatedAt: 'desc' },
             take: 5,
           },
         },
@@ -105,7 +109,9 @@ describe('MedicationsService', () => {
     });
 
     it('should return null when not found', async () => {
-      (prismaService.medication.findUnique as jest.Mock).mockResolvedValue(null);
+      (prismaService.medication.findUnique as jest.Mock).mockResolvedValue(
+        null
+      );
 
       const result = await service.findById('999');
 

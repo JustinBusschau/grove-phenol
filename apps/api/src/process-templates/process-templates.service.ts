@@ -1,0 +1,176 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuthenticatedUser } from '../auth/types';
+import { AuditContext } from '../common/audit/audit-context';
+import { PrismaService } from '../common/prisma/prisma.module';
+import { CreateProcessTemplateDto } from './dto/create-process-template.dto';
+
+interface AuditEventData {
+  userId: string;
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  newValues?: unknown;
+  oldValues?: unknown;
+}
+
+@Injectable()
+export class ProcessTemplatesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findAll() {
+    return this.prisma.processTemplate.findMany({
+      where: { isActive: true },
+      include: {
+        medication: {
+          select: { id: true, name: true, concentration: true, unit: true },
+        },
+        steps: { orderBy: { order: 'asc' } },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async findById(id: string) {
+    const template = await this.prisma.processTemplate.findUnique({
+      where: { id },
+      include: {
+        medication: {
+          select: { id: true, name: true, concentration: true, unit: true },
+        },
+        steps: { orderBy: { order: 'asc' } },
+      },
+    });
+    if (!template) {
+      throw new NotFoundException(`Process template ${id} was not found`);
+    }
+    return template;
+  }
+
+  async create(
+    data: CreateProcessTemplateDto,
+    actor: AuthenticatedUser,
+    audit: AuditContext
+  ) {
+    const orders = data.steps.map((step) => step.order);
+    if (new Set(orders).size !== orders.length) {
+      throw new BadRequestException('Step orders must be unique');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      if (data.medicationId) {
+        const medication = await tx.medication.findUnique({
+          where: { id: data.medicationId },
+          select: { id: true },
+        });
+        if (!medication) {
+          throw new NotFoundException(
+            `Medication ${data.medicationId} was not found`
+          );
+        }
+      }
+
+      const latest = await tx.processTemplate.findFirst({
+        where: { name: data.name },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+      const version = (latest?.version ?? 0) + 1;
+
+      await tx.processTemplate.updateMany({
+        where: { name: data.name, isActive: true },
+        data: { isActive: false },
+      });
+
+      const template = await tx.processTemplate.create({
+        data: {
+          name: data.name,
+          description: data.description,
+          medicationId: data.medicationId,
+          version,
+          isActive: true,
+          steps: {
+            create: data.steps.map((step) => ({
+              title: step.title,
+              description: step.description,
+              order: step.order,
+            })),
+          },
+        },
+        include: {
+          medication: {
+            select: { id: true, name: true, concentration: true, unit: true },
+          },
+          steps: { orderBy: { order: 'asc' } },
+        },
+      });
+
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: actor.id,
+          action: 'CREATE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: template.id,
+          newValues: {
+            id: template.id,
+            name: template.name,
+            version: template.version,
+            isActive: template.isActive,
+            stepCount: data.steps.length,
+          },
+        },
+        audit
+      );
+
+      return template;
+    });
+  }
+
+  async deactivate(id: string, actor: AuthenticatedUser, audit: AuditContext) {
+    return this.prisma.$transaction(async (tx) => {
+      const template = await tx.processTemplate.findUnique({ where: { id } });
+      if (!template) {
+        throw new NotFoundException(`Process template ${id} was not found`);
+      }
+
+      const updated = await tx.processTemplate.update({
+        where: { id },
+        data: { isActive: false },
+      });
+
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: actor.id,
+          action: 'DEACTIVATE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: id,
+          oldValues: { isActive: template.isActive },
+          newValues: { isActive: false },
+        },
+        audit
+      );
+
+      return updated;
+    });
+  }
+
+  private async createAuditEvent(
+    tx: Prisma.TransactionClient,
+    data: AuditEventData,
+    audit: AuditContext
+  ) {
+    return tx.auditEvent.create({
+      data: {
+        ...data,
+        ipAddress: audit.ipAddress,
+        userAgent: audit.userAgent,
+      } as unknown as Prisma.AuditEventUncheckedCreateInput,
+    });
+  }
+}

@@ -33,11 +33,11 @@ export class ChecklistsController {
 
   @Get()
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Get all infusion checklists' })
+  @ApiOperation({ summary: 'Get all patient-linked checklist runs' })
   @ApiAuthenticatedRoute()
   @ApiResponse({
     status: 200,
-    description: 'Checklists retrieved successfully',
+    description: 'Checklist runs retrieved successfully',
   })
   async findAll() {
     return this.checklistsService.findAll();
@@ -45,20 +45,25 @@ export class ChecklistsController {
 
   @Get(':id')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Get checklist by ID with full details' })
+  @ApiOperation({ summary: 'Get checklist run by ID with full details' })
   @ApiAuthenticatedRoute()
-  @ApiResponse({ status: 200, description: 'Checklist found' })
-  @ApiMissingResource('Checklist not found')
+  @ApiResponse({ status: 200, description: 'Checklist run found' })
+  @ApiMissingResource('Checklist run not found')
   async findById(@Param('id') id: string) {
     return this.checklistsService.findById(id);
   }
 
   @Post()
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Create new infusion checklist' })
+  @ApiOperation({
+    summary: 'Create a checklist run from a patient and process template',
+  })
   @ApiAuthenticatedRoute()
-  @ApiInvalidRequest('Invalid checklist or non-identifying patient reference')
-  @ApiResponse({ status: 201, description: 'Checklist created successfully' })
+  @ApiInvalidRequest('Invalid patient, process template or notes')
+  @ApiResponse({
+    status: 201,
+    description: 'Checklist run created successfully',
+  })
   async create(
     @Body() data: CreateChecklistDto,
     @Request() req: AuthenticatedRequest,
@@ -69,11 +74,14 @@ export class ChecklistsController {
 
   @Put(':id/start')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Start infusion checklist' })
+  @ApiOperation({ summary: 'Start a checklist run' })
   @ApiAuthenticatedRoute()
-  @ApiMissingResource('Checklist not found')
-  @ApiStateConflict('Checklist cannot be started from its current state')
-  @ApiResponse({ status: 200, description: 'Checklist started successfully' })
+  @ApiMissingResource('Checklist run not found')
+  @ApiStateConflict('Checklist run cannot be started from its current state')
+  @ApiResponse({
+    status: 200,
+    description: 'Checklist run started successfully',
+  })
   async startChecklist(
     @Param('id') id: string,
     @Request() req: AuthenticatedRequest,
@@ -84,11 +92,11 @@ export class ChecklistsController {
 
   @Put(':id/steps/:stepId/complete')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Complete a checklist step' })
+  @ApiOperation({ summary: 'Complete a checklist run step' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid step notes')
-  @ApiMissingResource('Checklist or step not found')
-  @ApiStateConflict('Step is already complete or checklist is not active')
+  @ApiMissingResource('Checklist run or step not found')
+  @ApiStateConflict('Step is already complete or checklist run is not active')
   @ApiResponse({ status: 200, description: 'Step completed successfully' })
   async completeStep(
     @Param('id') checklistId: string,
@@ -108,14 +116,17 @@ export class ChecklistsController {
 
   @Put(':id/complete')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Complete entire checklist' })
+  @ApiOperation({ summary: 'Complete an entire checklist run' })
   @ApiAuthenticatedRoute()
-  @ApiMissingResource('Checklist not found')
-  @ApiStateConflict('Checklist cannot be completed from its current state')
-  @ApiResponse({ status: 200, description: 'Checklist completed successfully' })
+  @ApiMissingResource('Checklist run not found')
+  @ApiStateConflict('Checklist run cannot be completed from its current state')
+  @ApiResponse({
+    status: 200,
+    description: 'Checklist run completed successfully',
+  })
   @ApiResponse({
     status: 400,
-    description: 'Cannot complete checklist with incomplete steps',
+    description: 'Cannot complete checklist run with incomplete steps',
   })
   async completeChecklist(
     @Param('id') id: string,
@@ -127,12 +138,15 @@ export class ChecklistsController {
 
   @Put(':id/cancel')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Cancel checklist' })
+  @ApiOperation({ summary: 'Cancel a checklist run' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid cancellation reason')
-  @ApiMissingResource('Checklist not found')
-  @ApiStateConflict('Checklist cannot be cancelled from its current state')
-  @ApiResponse({ status: 200, description: 'Checklist cancelled successfully' })
+  @ApiMissingResource('Checklist run not found')
+  @ApiStateConflict('Checklist run cannot be cancelled from its current state')
+  @ApiResponse({
+    status: 200,
+    description: 'Checklist run cancelled successfully',
+  })
   async cancelChecklist(
     @Param('id') id: string,
     @Body() data: CancelChecklistDto,

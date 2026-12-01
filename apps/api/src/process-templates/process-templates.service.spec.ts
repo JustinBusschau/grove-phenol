@@ -1,0 +1,249 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { AuthenticatedUser } from '../auth/types';
+import { AuditContext } from '../common/audit/audit-context';
+import { PrismaService } from '../common/prisma/prisma.module';
+import { ProcessTemplatesService } from './process-templates.service';
+
+interface PrismaMocks {
+  $transaction: jest.Mock;
+  medication: {
+    findUnique: jest.Mock;
+  };
+  processTemplate: {
+    findMany: jest.Mock;
+    findFirst: jest.Mock;
+    findUnique: jest.Mock;
+    create: jest.Mock;
+    update: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  auditEvent: {
+    create: jest.Mock;
+  };
+}
+
+describe('ProcessTemplatesService', () => {
+  let service: ProcessTemplatesService;
+  let prismaMocks: PrismaMocks;
+
+  const admin: AuthenticatedUser = {
+    id: 'admin-1',
+    email: 'admin@phenol.local',
+    role: 'ADMIN',
+  };
+  const audit: AuditContext = {
+    ipAddress: '198.51.100.20',
+    userAgent: 'Phenol web/1.0',
+  };
+
+  beforeEach(async () => {
+    prismaMocks = {
+      $transaction: jest.fn(),
+      medication: {
+        findUnique: jest.fn(),
+      },
+      processTemplate: {
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      auditEvent: {
+        create: jest.fn(),
+      },
+    };
+    prismaMocks.$transaction.mockImplementation(
+      async (callback: (tx: PrismaMocks) => unknown) => callback(prismaMocks)
+    );
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        ProcessTemplatesService,
+        { provide: PrismaService, useValue: prismaMocks },
+      ],
+    }).compile();
+
+    service = module.get<ProcessTemplatesService>(ProcessTemplatesService);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  describe('findAll', () => {
+    it('returns active templates with medication and ordered steps', async () => {
+      prismaMocks.processTemplate.findMany.mockResolvedValue([]);
+
+      await expect(service.findAll()).resolves.toEqual([]);
+      expect(prismaMocks.processTemplate.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
+        include: {
+          medication: {
+            select: { id: true, name: true, concentration: true, unit: true },
+          },
+          steps: { orderBy: { order: 'asc' } },
+        },
+        orderBy: { name: 'asc' },
+      });
+    });
+  });
+
+  describe('findById', () => {
+    it('returns a template with ordered steps', async () => {
+      const template = { id: 'template-1', name: 'SCIg infusion' };
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(template);
+
+      await expect(service.findById('template-1')).resolves.toEqual(template);
+    });
+
+    it('throws when the template does not exist', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(null);
+
+      await expect(service.findById('missing')).rejects.toBeInstanceOf(
+        NotFoundException
+      );
+    });
+  });
+
+  describe('create', () => {
+    it('creates the next version, deactivates the old one and copies ordered steps', async () => {
+      const data = {
+        name: 'SCIg infusion',
+        description: 'Subcutaneous immunoglobulin',
+        medicationId: 'med-1',
+        steps: [
+          {
+            title: 'Confirm patient',
+            description: 'Check reference',
+            order: 1,
+          },
+          {
+            title: 'Prepare infusion',
+            description: 'Gather equipment',
+            order: 2,
+          },
+        ],
+      };
+      const created = {
+        id: 'template-2',
+        name: 'SCIg infusion',
+        version: 3,
+        isActive: true,
+      };
+
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.processTemplate.findFirst.mockResolvedValue({ version: 2 });
+      prismaMocks.processTemplate.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.processTemplate.create.mockResolvedValue(created);
+
+      await expect(service.create(data, admin, audit)).resolves.toEqual(
+        created
+      );
+
+      expect(prismaMocks.processTemplate.updateMany).toHaveBeenCalledWith({
+        where: { name: 'SCIg infusion', isActive: true },
+        data: { isActive: false },
+      });
+      expect(prismaMocks.processTemplate.create).toHaveBeenCalledWith({
+        data: {
+          name: 'SCIg infusion',
+          description: 'Subcutaneous immunoglobulin',
+          medicationId: 'med-1',
+          version: 3,
+          isActive: true,
+          steps: { create: data.steps },
+        },
+        include: {
+          medication: {
+            select: { id: true, name: true, concentration: true, unit: true },
+          },
+          steps: { orderBy: { order: 'asc' } },
+        },
+      });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: {
+          userId: admin.id,
+          action: 'CREATE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: 'template-2',
+          newValues: {
+            id: 'template-2',
+            name: 'SCIg infusion',
+            version: 3,
+            isActive: true,
+            stepCount: 2,
+          },
+          ipAddress: audit.ipAddress,
+          userAgent: audit.userAgent,
+        },
+      });
+    });
+
+    it('rejects duplicate step order numbers before writing', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Duplicate order process',
+            steps: [
+              { title: 'First', order: 1 },
+              { title: 'Second', order: 1 },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prismaMocks.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown medication', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create(
+          {
+            name: 'Medication-linked process',
+            medicationId: 'missing',
+            steps: [{ title: 'Confirm patient', order: 1 }],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(prismaMocks.processTemplate.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deactivate', () => {
+    it('deactivates a version and audits the change', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        isActive: true,
+      });
+      prismaMocks.processTemplate.update.mockResolvedValue({
+        id: 'template-1',
+        isActive: false,
+      });
+
+      await expect(
+        service.deactivate('template-1', admin, audit)
+      ).resolves.toEqual({ id: 'template-1', isActive: false });
+
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: admin.id,
+          action: 'DEACTIVATE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: 'template-1',
+          oldValues: { isActive: true },
+          newValues: { isActive: false },
+        }),
+      });
+    });
+  });
+});

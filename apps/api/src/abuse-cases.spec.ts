@@ -15,6 +15,8 @@ import { ChecklistsController } from './checklists/checklists.controller';
 import { ChecklistsService } from './checklists/checklists.service';
 import { MedicationsController } from './medications/medications.controller';
 import { MedicationsService } from './medications/medications.service';
+import { PatientsController } from './patients/patients.controller';
+import { PatientsService } from './patients/patients.service';
 
 const JWT_SECRET = 'abuse-case-only-secret-long-enough-to-sign-test-tokens';
 
@@ -36,6 +38,13 @@ const medicationsService = {
   deactivate: jest.fn(),
 };
 
+const patientsService = {
+  findAll: jest.fn(),
+  findById: jest.fn(),
+  create: jest.fn(),
+  setStatus: jest.fn(),
+};
+
 describe('Abuse cases (HTTP)', () => {
   let app: INestApplication;
   let jwt: JwtService;
@@ -55,13 +64,18 @@ describe('Abuse cases (HTTP)', () => {
           signOptions: { expiresIn: '1h' },
         }),
       ],
-      controllers: [ChecklistsController, MedicationsController],
+      controllers: [
+        ChecklistsController,
+        MedicationsController,
+        PatientsController,
+      ],
       providers: [
         JwtStrategy,
         RolesGuard,
         { provide: ConfigService, useValue: { getOrThrow: () => JWT_SECRET } },
         { provide: ChecklistsService, useValue: checklistsService },
         { provide: MedicationsService, useValue: medicationsService },
+        { provide: PatientsService, useValue: patientsService },
       ],
     }).compile();
 
@@ -125,20 +139,63 @@ describe('Abuse cases (HTTP)', () => {
         .expect(403);
       expect(medicationsService.deactivate).not.toHaveBeenCalled();
     });
+
+    it('rejects a clinician archiving a patient', async () => {
+      await request(app.getHttpServer())
+        .put('/patients/patient-1/status')
+        .set('Authorization', `Bearer ${tokenFor('CLINICIAN')}`)
+        .send({ status: 'ARCHIVED' })
+        .expect(403);
+      expect(patientsService.setStatus).not.toHaveBeenCalled();
+    });
   });
 
   describe('input abuse', () => {
-    it.each(['Jane Doe 1980-01-01', '943 476 5919', 'MRN-12345', 'pt-abc123'])(
-      'rejects identifying patient input %p',
-      async (patientId) => {
+    it.each(['Jane Doe', 'J', 'Justin123'])(
+      'rejects an invalid preferred name %p',
+      async (preferredName) => {
         await request(app.getHttpServer())
-          .post('/checklists')
+          .post('/patients')
           .set('Authorization', `Bearer ${tokenFor('CLINICIAN')}`)
-          .send({ patientId })
+          .send({ preferredName, surnameInitial: 'B' })
           .expect(400);
-        expect(checklistsService.create).not.toHaveBeenCalled();
+        expect(patientsService.create).not.toHaveBeenCalled();
       }
     );
+
+    it.each(['b', 'BB', '1'])(
+      'rejects an invalid surname initial %p',
+      async (surnameInitial) => {
+        await request(app.getHttpServer())
+          .post('/patients')
+          .set('Authorization', `Bearer ${tokenFor('CLINICIAN')}`)
+          .send({ preferredName: 'Justin', surnameInitial })
+          .expect(400);
+        expect(patientsService.create).not.toHaveBeenCalled();
+      }
+    );
+
+    it('rejects identifying fields on checklist creation', async () => {
+      await request(app.getHttpServer())
+        .post('/checklists')
+        .set('Authorization', `Bearer ${tokenFor('CLINICIAN')}`)
+        .send({
+          patientId: 'patient-1',
+          templateId: 'template-1',
+          patientReference: 'Jane Doe 1980-01-01',
+        })
+        .expect(400);
+      expect(checklistsService.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a checklist run without a process template', async () => {
+      await request(app.getHttpServer())
+        .post('/checklists')
+        .set('Authorization', `Bearer ${tokenFor('CLINICIAN')}`)
+        .send({ patientId: 'patient-1' })
+        .expect(400);
+      expect(checklistsService.create).not.toHaveBeenCalled();
+    });
 
     it('rejects an unknown negative stock field on medication create', async () => {
       await request(app.getHttpServer())

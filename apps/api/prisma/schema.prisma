@@ -11,19 +11,19 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  firstName String
-  lastName  String
-  password  String
-  role      Role     @relation(fields: [roleId], references: [id])
-  roleId    String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String        @id @default(cuid())
+  email        String        @unique
+  firstName    String
+  lastName     String
+  password     String
+  role         Role          @relation(fields: [roleId], references: [id])
+  roleId       String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   // Relations
-  checklists InfusionChecklist[]
-  auditEvents AuditEvent[]
+  checklistRuns ChecklistRun[]
+  auditEvents   AuditEvent[]
 
   @@map("users")
 }
@@ -41,6 +41,24 @@ model Role {
   @@map("roles")
 }
 
+// Patient identity is normally an opaque reference only. The displayLabel is
+// the single signed-off MVP exception: preferred name + surname initial, e.g.
+// "JustinB". It is captured only to make patient selection usable at home.
+// Never add DOB, NHS number, hospital number, MRN or free-text patient notes.
+model Patient {
+  id           String       @id @default(cuid())
+  reference    String       @unique
+  displayLabel String
+  status       PatientStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  // Relations
+  checklistRuns ChecklistRun[]
+
+  @@map("patients")
+}
+
 model Medication {
   id           String  @id @default(cuid())
   name         String
@@ -52,70 +70,110 @@ model Medication {
   updatedAt    DateTime @updatedAt
 
   // Relations
-  checklists  InfusionChecklist[]
+  processTemplates ProcessTemplate[]
 
   @@map("medications")
 }
 
-model InfusionChecklist {
-  id          String   @id @default(cuid())
-  patientId   String
-  status      ChecklistStatus @default(DRAFT)
-  startedAt   DateTime?
-  completedAt DateTime?
-  clinicianId String
-  notes       String?
+// A reusable process definition, e.g. "SCIg infusion" or "standard obs".
+model ProcessTemplate {
+  id           String  @id @default(cuid())
+  name         String
+  description  String?
+  version      Int     @default(1)
+  isActive     Boolean @default(true)
   medicationId String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   // Relations
-  medication   Medication?  @relation(fields: [medicationId], references: [id])
-  clinician    User          @relation(fields: [clinicianId], references: [id])
-  steps        ChecklistStep[]
-  auditEvents  AuditEvent[]
+  medication Medication?            @relation(fields: [medicationId], references: [id])
+  steps      ProcessStepTemplate[]
+  runs       ChecklistRun[]
 
-  @@map("infusion_checklists")
+  @@unique([name, version])
+  @@map("process_templates")
 }
 
-model ChecklistStep {
-  id           String  @id @default(cuid())
+model ProcessStepTemplate {
+  id          String   @id @default(cuid())
+  templateId  String
+  title       String
+  description String?
+  order       Int
+  createdAt   DateTime @default(now())
+
+  // Relations
+  template ProcessTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, order])
+  @@map("process_step_templates")
+}
+
+// One use of a process template for one active patient by one clinician.
+// The patient is linked here, not on the template: the template is generic.
+model ChecklistRun {
+  id              String          @id @default(cuid())
+  patientId       String
+  templateId      String
+  templateVersion Int
+  status          ChecklistStatus @default(DRAFT)
+  startedAt       DateTime?
+  completedAt     DateTime?
+  clinicianId     String
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  // Relations
+  patient     Patient             @relation(fields: [patientId], references: [id])
+  template    ProcessTemplate     @relation(fields: [templateId], references: [id])
+  clinician   User                @relation(fields: [clinicianId], references: [id])
+  steps       ChecklistRunStep[]
+  auditEvents AuditEvent[]
+
+  @@map("checklist_runs")
+}
+
+model ChecklistRunStep {
+  id           String    @id @default(cuid())
+  runId        String
   title        String
   description  String?
   order        Int
-  isCompleted  Boolean @default(false)
+  isCompleted  Boolean   @default(false)
   completedAt  DateTime?
   completedBy  String?
   notes        String?
-  checklistId  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   // Relations
-  checklist   InfusionChecklist? @relation(fields: [checklistId], references: [id])
-  auditEvents  AuditEvent[]
+  run         ChecklistRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  auditEvents AuditEvent[]
 
-  @@map("checklist_steps")
+  @@unique([runId, order])
+  @@map("checklist_run_steps")
 }
 
 model AuditEvent {
-  id          String   @id @default(cuid())
-  userId       String
-  action       String
-  resourceType String
-  resourceId   String
-  oldValues    Json?
-  newValues    Json?
-  ipAddress    String
+  id            String   @id @default(cuid())
+  userId        String
+  action        String
+  resourceType  String
+  resourceId    String
+  oldValues     Json?
+  newValues     Json?
+  ipAddress     String
   userAgent     String
-  createdAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
 
   // Relations
-  user         User         @relation(fields: [userId], references: [id])
-  checklist    InfusionChecklist? @relation(fields: [checklistId], references: [id])
-  checklistStep ChecklistStep? @relation(fields: [checklistStepId], references: [id])
-  checklistId  String?
-  checklistStepId String?
+  user             User              @relation(fields: [userId], references: [id])
+  checklistRun     ChecklistRun?     @relation(fields: [checklistRunId], references: [id])
+  checklistRunStep ChecklistRunStep? @relation(fields: [checklistRunStepId], references: [id])
+  checklistRunId    String?
+  checklistRunStepId String?
 
   @@map("audit_events")
 }
@@ -123,6 +181,11 @@ model AuditEvent {
 enum RoleName {
   ADMIN
   CLINICIAN
+}
+
+enum PatientStatus {
+  ACTIVE
+  ARCHIVED
 }
 
 enum ChecklistStatus {

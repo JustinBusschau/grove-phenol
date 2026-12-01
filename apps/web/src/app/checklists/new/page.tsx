@@ -2,7 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 import {
   getUser,
   isAuthenticated,
@@ -10,41 +16,44 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import {
-  MedicationOption,
-  OPAQUE_PATIENT_REFERENCE,
-} from '../../../lib/checklists';
+import { Patient, ProcessTemplate } from '../../../lib/checklists';
 
 interface CreateChecklistResponse {
   id: string;
 }
 
 export default function NewChecklistPage() {
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
+  const [patientQuery, setPatientQuery] = useState('');
   const [patientId, setPatientId] = useState('');
-  const [medicationId, setMedicationId] = useState('');
+  const [templateId, setTemplateId] = useState('');
   const [notes, setNotes] = useState('');
-  const [medications, setMedications] = useState<MedicationOption[]>([]);
-  const [loadingMedications, setLoadingMedications] = useState(true);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { push } = useRouter();
 
-  const fetchMedications = useCallback(async () => {
+  const fetchOptions = useCallback(async () => {
     setLoadError('');
     try {
-      const data = await apiRequest<MedicationOption[]>('/medications');
-      setMedications(data);
+      const [patientData, templateData] = await Promise.all([
+        apiRequest<Patient[]>('/patients?status=ACTIVE'),
+        apiRequest<ProcessTemplate[]>('/process-templates'),
+      ]);
+      setPatients(patientData);
+      setTemplates(templateData.filter((template) => template.isActive));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
         return;
       }
       setLoadError(
-        error instanceof Error ? error.message : 'Unable to load medications'
+        error instanceof Error ? error.message : 'Unable to load form options'
       );
     } finally {
-      setLoadingMedications(false);
+      setLoading(false);
     }
   }, [push]);
 
@@ -60,19 +69,31 @@ export default function NewChecklistPage() {
       return;
     }
 
-    fetchMedications();
-  }, [push, fetchMedications]);
+    fetchOptions();
+  }, [push, fetchOptions]);
 
-  const patientIdIsValid = OPAQUE_PATIENT_REFERENCE.test(patientId);
+  const filteredPatients = useMemo(() => {
+    const query = patientQuery.trim().toLowerCase();
+    if (!query) return patients;
+    return patients.filter(
+      (patient) =>
+        patient.displayLabel.toLowerCase().includes(query) ||
+        patient.reference.toLowerCase().includes(query)
+    );
+  }, [patientQuery, patients]);
+
+  const selectedPatient = patients.find((patient) => patient.id === patientId);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitError('');
 
-    if (!patientIdIsValid) {
-      setSubmitError(
-        'Enter an opaque reference such as PT-ABC123. Do not enter patient details.'
-      );
+    if (!patientId) {
+      setSubmitError('Select an existing patient from the search results.');
+      return;
+    }
+    if (!templateId) {
+      setSubmitError('Select an existing process template.');
       return;
     }
 
@@ -80,7 +101,7 @@ export default function NewChecklistPage() {
     try {
       const body = {
         patientId,
-        ...(medicationId ? { medicationId } : {}),
+        templateId,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       };
       const created = await apiRequest<CreateChecklistResponse>('/checklists', {
@@ -113,82 +134,120 @@ export default function NewChecklistPage() {
       <div className="card">
         {loadError && <div className="alert alert-error">{loadError}</div>}
 
-        <form onSubmit={handleSubmit} className="checklist-form">
-          <div className="form-group">
-            <label className="form-label" htmlFor="patientId">
-              Patient reference
-            </label>
-            <input
-              id="patientId"
-              name="patientId"
-              className="form-input"
-              value={patientId}
-              onChange={(event) => setPatientId(event.target.value)}
-              placeholder="PT-ABC123"
-              pattern="^PT-[A-Z0-9-]{6,32}$"
-              required
-            />
-            <p className="text-muted">
-              Use an opaque reference only. Do not enter names, dates of birth,
-              NHS numbers or record numbers.
-            </p>
-          </div>
+        {loading ? (
+          <p className="text-muted">Loading form options...</p>
+        ) : (
+          <form onSubmit={handleSubmit} className="checklist-form">
+            <div className="form-group">
+              <label className="form-label" htmlFor="patientQuery">
+                Find a patient
+              </label>
+              <input
+                id="patientQuery"
+                name="patientQuery"
+                className="form-input"
+                value={patientQuery}
+                onChange={(event) => setPatientQuery(event.target.value)}
+                placeholder="Search by display label or reference"
+                autoComplete="off"
+              />
+              {patients.length === 0 ? (
+                <p className="text-muted">
+                  No active patients exist.{' '}
+                  <Link href="/patients/new">Create a patient</Link> first.
+                </p>
+              ) : filteredPatients.length === 0 ? (
+                <p className="text-muted">
+                  No active patients match that search.{' '}
+                  <Link href="/patients/new">Create a patient</Link>.
+                </p>
+              ) : (
+                <ul className="option-list">
+                  {filteredPatients.map((patient) => (
+                    <li key={patient.id}>
+                      <label>
+                        <input
+                          type="radio"
+                          name="patientId"
+                          value={patient.id}
+                          checked={patientId === patient.id}
+                          onChange={() => setPatientId(patient.id)}
+                        />{' '}
+                        {patient.displayLabel} ({patient.reference})
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {selectedPatient && (
+                <p className="text-muted">
+                  Selected: {selectedPatient.displayLabel} (
+                  {selectedPatient.reference})
+                </p>
+              )}
+            </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="medicationId">
-              Medication
-            </label>
-            <select
-              id="medicationId"
-              name="medicationId"
-              className="form-input"
-              value={medicationId}
-              onChange={(event) => setMedicationId(event.target.value)}
-              disabled={loadingMedications}
-            >
-              <option value="">Not selected</option>
-              {medications.map((medication) => (
-                <option key={medication.id} value={medication.id}>
-                  {medication.name} ({medication.concentration}{' '}
-                  {medication.unit})
-                </option>
-              ))}
-            </select>
-            {loadingMedications && (
-              <p className="text-muted">Loading medications...</p>
+            <div className="form-group">
+              <label className="form-label" htmlFor="templateId">
+                Process template
+              </label>
+              {templates.length === 0 ? (
+                <p className="text-muted">
+                  No active process templates exist.{' '}
+                  <Link href="/process-templates/new">
+                    Create a process template
+                  </Link>{' '}
+                  first.
+                </p>
+              ) : (
+                <select
+                  id="templateId"
+                  name="templateId"
+                  className="form-input"
+                  value={templateId}
+                  onChange={(event) => setTemplateId(event.target.value)}
+                >
+                  <option value="">Select a template</option>
+                  {templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} (v{template.version})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="notes">
+                Notes (optional)
+              </label>
+              <textarea
+                id="notes"
+                name="notes"
+                className="form-input"
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                maxLength={1000}
+                rows={4}
+              />
+              <p className="text-muted">
+                Do not record identifying patient information in notes.
+              </p>
+            </div>
+
+            {submitError && (
+              <div className="alert alert-error">{submitError}</div>
             )}
-          </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="notes">
-              Notes
-            </label>
-            <textarea
-              id="notes"
-              name="notes"
-              className="form-input"
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              maxLength={1000}
-              rows={4}
-            />
-            <p className="text-muted">
-              Do not record identifying patient information in notes.
-            </p>
-          </div>
-
-          {submitError && (
-            <div className="alert alert-error">{submitError}</div>
-          )}
-
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={submitting}
-          >
-            {submitting ? 'Creating...' : 'Create Checklist'}
-          </button>
-        </form>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Creating...' : 'Create Checklist'}
+            </button>
+          </form>
+        )}
       </div>
 
       <style jsx>{`
@@ -201,6 +260,18 @@ export default function NewChecklistPage() {
 
         .checklist-form {
           max-width: 640px;
+        }
+
+        .option-list {
+          list-style: none;
+          margin: var(--spacing-sm) 0 0;
+          max-height: 240px;
+          overflow-y: auto;
+          padding: 0;
+        }
+
+        .option-list li {
+          padding: var(--spacing-xs) 0;
         }
       `}</style>
     </div>

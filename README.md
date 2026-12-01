@@ -2,7 +2,7 @@
 
 Web-based MVP for medication management and infusion process checklists.
 
-Phenol is a clinical-safety application for healthcare teams. It keeps medication information, infusion checklists, checklist steps and audit events in one explicit workflow, using opaque `PT-...` patient references rather than identifying values.
+Phenol is a clinical-safety application for healthcare teams. It keeps medication information, reusable versioned process templates, patient-linked checklist runs, copied run steps and audit events in one explicit workflow. Patients are identified by server-generated opaque `PT-...` references plus the single signed-off display-label exception described below.
 
 ## Architecture
 
@@ -12,7 +12,7 @@ Phenol is a clinical-safety application for healthcare teams. It keeps medicatio
 - **Workspace**: pnpm monorepo with shared config in `packages/config` and shared types in `packages/types`.
 - **CI/CD**: GitHub Actions gates lint, typecheck, coverage tests and build before deployment. The required status check is `CI Required Checks`.
 - **Auth**: JWT/Passport with seeded `ADMIN` and `CLINICIAN` roles.
-- **Workflow exposure**: users, medications and checklists are registered locally, but production routes stay 404 until `ENABLE_WORKFLOW_ROUTES` is explicitly enabled after the documented gates.
+- **Workflow exposure**: users, medications, patients, process templates and checklist runs are registered locally, but production workflow routes stay unavailable until `ENABLE_WORKFLOW_ROUTES` is explicitly enabled after the documented gates.
 
 ## Quick start
 
@@ -56,7 +56,7 @@ Ask before running dependency installs or upgrades, database resets, deploy scri
 
 - Static web is live at `https://grove-phenol.pages.dev`.
 - API health and auth are live at `https://phenol-api.onrender.com`.
-- `/users`, `/medications` and `/checklists` return 404 in production until workflow exposure is explicitly approved.
+- Workflow routes (`/users`, `/medications`, `/patients`, `/process-templates` and `/checklists`) are omitted in production until workflow exposure is explicitly approved.
 - Render Free sleeps after 15 idle minutes. For a planned session, run `API_URL=https://phenol-api.onrender.com bash scripts/warm-api.sh`; it wakes the API and Neon with one read-only `SELECT 1`.
 - The managed Neon backup/restore rehearsal is still a human-owned gate before exposure.
 
@@ -71,7 +71,9 @@ Ask before running dependency installs or upgrades, database resets, deploy scri
 
 ## Clinical safety rules
 
-- Patient identity is an opaque reference matching `^PT-[A-Z0-9-]{6,32}$`; never add names, dates of birth, NHS numbers or MRNs.
+- Patient references are server-generated as `PT-[A-Z0-9-]{6,29}` with a total length of at most 32; clients never supply them.
+- `Patient.displayLabel` is the one signed-off PII exception: `{PreferredName}{SurnameInitial}`, for example `JustinB`. It exists to make in-home patient selection usable. Never add DOB, NHS number, hospital number, MRN, full surname or free-text patient notes without explicit clinical sign-off.
+- A generic process template belongs to a process type, not a patient. A checklist run is one use of a template for one active patient and stores the template version plus copied steps.
 - Audit IP addresses come only from Express `req.ip` with an explicit `TRUST_PROXY_HOPS` setting; never trust client-supplied `X-Forwarded-For` or `CF-Connecting-IP`.
 - Clinical state changes are explicit and recorded as audit events in the same transaction.
 - Rate limiting is in-memory and valid for one API process; use a shared store before multi-instance clinical hosting.

@@ -13,15 +13,20 @@ import { AuditContext } from '../common/audit/audit-context';
 
 interface PrismaMocks {
   $transaction: jest.Mock;
-  infusionChecklist: {
+  patient: {
+    findUnique: jest.Mock;
+  };
+  processTemplate: {
+    findUnique: jest.Mock;
+  };
+  checklistRun: {
     findMany: jest.Mock;
     findUnique: jest.Mock;
     findUniqueOrThrow: jest.Mock;
     create: jest.Mock;
     updateMany: jest.Mock;
   };
-  checklistStep: {
-    findMany: jest.Mock;
+  checklistRunStep: {
     findFirst: jest.Mock;
     count: jest.Mock;
     findUniqueOrThrow: jest.Mock;
@@ -55,15 +60,20 @@ describe('ChecklistsService', () => {
   beforeEach(async () => {
     prismaMocks = {
       $transaction: jest.fn(),
-      infusionChecklist: {
+      patient: {
+        findUnique: jest.fn(),
+      },
+      processTemplate: {
+        findUnique: jest.fn(),
+      },
+      checklistRun: {
         findMany: jest.fn(),
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         create: jest.fn(),
         updateMany: jest.fn(),
       },
-      checklistStep: {
-        findMany: jest.fn(),
+      checklistRunStep: {
         findFirst: jest.fn(),
         count: jest.fn(),
         findUniqueOrThrow: jest.fn(),
@@ -99,7 +109,7 @@ describe('ChecklistsService', () => {
     status: ChecklistStatus,
     clinicianId = clinician.id
   ) => {
-    prismaMocks.infusionChecklist.findUnique.mockResolvedValue({
+    prismaMocks.checklistRun.findUnique.mockResolvedValue({
       id: 'checklist-1',
       status,
       clinicianId,
@@ -110,7 +120,7 @@ describe('ChecklistsService', () => {
     status: ChecklistStatus,
     extra: Record<string, unknown> = {}
   ) => {
-    prismaMocks.infusionChecklist.findUniqueOrThrow.mockResolvedValue({
+    prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
       id: 'checklist-1',
       status,
       ...extra,
@@ -132,82 +142,95 @@ describe('ChecklistsService', () => {
   };
 
   describe('findAll', () => {
-    it('should return array of checklists', async () => {
-      const mockChecklists = [
+    it('returns checklist runs with their patient and template', async () => {
+      const runs = [
         {
-          id: '1',
-          patientId: 'PT-ABC123',
-          medicationId: 'med1',
+          id: 'run-1',
+          patientId: 'patient-1',
+          templateId: 'template-1',
+          templateVersion: 1,
           status: ChecklistStatus.DRAFT,
-          createdAt: new Date(),
-          updatedAt: new Date(),
         },
       ];
+      prismaMocks.checklistRun.findMany.mockResolvedValue(runs);
 
-      prismaMocks.infusionChecklist.findMany.mockResolvedValue(mockChecklists);
-
-      await expect(service.findAll()).resolves.toEqual(mockChecklists);
-    });
-
-    it('should handle empty result', async () => {
-      prismaMocks.infusionChecklist.findMany.mockResolvedValue([]);
-
-      await expect(service.findAll()).resolves.toEqual([]);
+      await expect(service.findAll()).resolves.toEqual(runs);
+      expect(prismaMocks.checklistRun.findMany).toHaveBeenCalledWith({
+        include: expect.objectContaining({
+          patient: expect.any(Object),
+          template: expect.any(Object),
+          steps: expect.any(Object),
+        }),
+        orderBy: { createdAt: 'desc' },
+      });
     });
   });
 
   describe('findById', () => {
-    it('should return checklist when found', async () => {
-      const mockChecklist = {
-        id: '1',
-        patientId: 'PT-ABC123',
-        medicationId: 'med1',
-        status: ChecklistStatus.DRAFT,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
+    it('returns a run with audit events', async () => {
+      const run = { id: 'run-1', status: ChecklistStatus.DRAFT };
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(run);
 
-      prismaMocks.infusionChecklist.findUnique.mockResolvedValue(mockChecklist);
-
-      await expect(service.findById('1')).resolves.toEqual(mockChecklist);
+      await expect(service.findById('run-1')).resolves.toEqual(run);
+      expect(prismaMocks.checklistRun.findUnique).toHaveBeenCalledWith({
+        where: { id: 'run-1' },
+        include: expect.objectContaining({
+          auditEvents: expect.any(Object),
+        }),
+      });
     });
 
-    it('should return null when not found', async () => {
-      prismaMocks.infusionChecklist.findUnique.mockResolvedValue(null);
+    it('returns null when a run does not exist', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(null);
 
-      await expect(service.findById('999')).resolves.toBeNull();
+      await expect(service.findById('missing')).resolves.toBeNull();
     });
   });
 
   describe('create', () => {
-    it('copies template steps, starts as DRAFT and writes an audited event in a transaction', async () => {
+    it('copies template steps, records the template version and audits the run', async () => {
       const data = {
-        patientId: 'PT-ABC123',
-        medicationId: 'med-1',
+        patientId: 'patient-1',
+        templateId: 'template-1',
         notes: 'Initial assessment',
       };
-      const createdChecklist = {
-        id: 'checklist-1',
-        ...data,
+      const createdRun = {
+        id: 'run-1',
+        patientId: 'patient-1',
+        templateId: 'template-1',
+        templateVersion: 3,
         clinicianId: clinician.id,
         status: ChecklistStatus.DRAFT,
       };
 
-      prismaMocks.checklistStep.findMany.mockResolvedValue([
-        { title: 'Confirm consent', description: null, order: 1 },
-        { title: 'Verify medication', description: 'Check label', order: 2 },
-      ]);
-      prismaMocks.infusionChecklist.create.mockResolvedValue(createdChecklist);
+      prismaMocks.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        reference: 'PT-ABC123',
+        status: 'ACTIVE',
+      });
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        version: 3,
+        isActive: true,
+        steps: [
+          { title: 'Confirm consent', description: null, order: 1 },
+          { title: 'Verify medication', description: 'Check label', order: 2 },
+        ],
+      });
+      prismaMocks.checklistRun.create.mockResolvedValue(createdRun);
 
       await expect(service.create(data, clinician, audit)).resolves.toEqual(
-        createdChecklist
+        createdRun
       );
 
-      expect(prismaMocks.infusionChecklist.create).toHaveBeenCalledWith({
+      expect(prismaMocks.checklistRun.create).toHaveBeenCalledWith({
         data: {
-          ...data,
+          patientId: 'patient-1',
+          templateId: 'template-1',
+          templateVersion: 3,
           clinicianId: clinician.id,
           status: ChecklistStatus.DRAFT,
+          notes: 'Initial assessment',
           steps: {
             create: [
               { title: 'Confirm consent', description: null, order: 1 },
@@ -219,31 +242,109 @@ describe('ChecklistsService', () => {
             ],
           },
         },
-        include: { steps: { orderBy: { order: 'asc' } } },
+        include: expect.any(Object),
       });
       expectAuditEvent({
         userId: clinician.id,
-        action: 'CREATE_CHECKLIST',
-        resourceType: 'InfusionChecklist',
-        resourceId: 'checklist-1',
-        checklistId: 'checklist-1',
+        action: 'CREATE_CHECKLIST_RUN',
+        resourceType: 'ChecklistRun',
+        resourceId: 'run-1',
+        checklistRunId: 'run-1',
         newValues: {
-          id: 'checklist-1',
-          patientId: 'PT-ABC123',
+          id: 'run-1',
+          patientId: 'patient-1',
+          patientReference: 'PT-ABC123',
+          templateId: 'template-1',
+          templateVersion: 3,
           status: ChecklistStatus.DRAFT,
           clinicianId: clinician.id,
         },
       });
       expectOneTransaction();
     });
+
+    it.each([
+      ['missing', null],
+      [
+        'archived',
+        { id: 'patient-1', reference: 'PT-ABC123', status: 'ARCHIVED' },
+      ],
+    ])('refuses a %s patient', async (_label, patient) => {
+      prismaMocks.patient.findUnique.mockResolvedValue(patient);
+
+      await expect(
+        service.create(
+          { patientId: 'patient-1', templateId: 'template-1' },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prismaMocks.checklistRun.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a missing or inactive template', async () => {
+      prismaMocks.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        reference: 'PT-ABC123',
+        status: 'ACTIVE',
+      });
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create(
+          { patientId: 'patient-1', templateId: 'template-1' },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        version: 1,
+        isActive: false,
+        steps: [{ title: 'Step', description: null, order: 1 }],
+      });
+
+      await expect(
+        service.create(
+          { patientId: 'patient-1', templateId: 'template-1' },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prismaMocks.checklistRun.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a template with no steps', async () => {
+      prismaMocks.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        reference: 'PT-ABC123',
+        status: 'ACTIVE',
+      });
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        version: 1,
+        isActive: true,
+        steps: [],
+      });
+
+      await expect(
+        service.create(
+          { patientId: 'patient-1', templateId: 'template-1' },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prismaMocks.checklistRun.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('startChecklist', () => {
-    it('moves a DRAFT checklist to ACTIVE and audits the transition', async () => {
+    it('moves a DRAFT run to ACTIVE and audits the transition', async () => {
       setChecklistState(ChecklistStatus.DRAFT);
       const startedAt = new Date('2026-01-01T10:00:00.000Z');
       setUpdatedChecklist(ChecklistStatus.ACTIVE, { startedAt });
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
 
       await expect(
         service.startChecklist('checklist-1', clinician, audit)
@@ -253,7 +354,7 @@ describe('ChecklistsService', () => {
         startedAt,
       });
 
-      expect(prismaMocks.infusionChecklist.updateMany).toHaveBeenCalledWith({
+      expect(prismaMocks.checklistRun.updateMany).toHaveBeenCalledWith({
         where: { id: 'checklist-1', status: ChecklistStatus.DRAFT },
         data: {
           status: ChecklistStatus.ACTIVE,
@@ -262,10 +363,10 @@ describe('ChecklistsService', () => {
       });
       expectAuditEvent({
         userId: clinician.id,
-        action: 'START_CHECKLIST',
-        resourceType: 'InfusionChecklist',
+        action: 'START_CHECKLIST_RUN',
+        resourceType: 'ChecklistRun',
         resourceId: 'checklist-1',
-        checklistId: 'checklist-1',
+        checklistRunId: 'checklist-1',
         oldValues: { status: ChecklistStatus.DRAFT },
         newValues: {
           status: ChecklistStatus.ACTIVE,
@@ -281,23 +382,23 @@ describe('ChecklistsService', () => {
       await expect(
         service.startChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(prismaMocks.infusionChecklist.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
 
-    it('refuses a checklist owned by another clinician', async () => {
+    it('refuses a run owned by another clinician', async () => {
       setChecklistState(ChecklistStatus.DRAFT, 'clinician-2');
 
       await expect(
         service.startChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(prismaMocks.infusionChecklist.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
     });
 
-    it('allows an admin to act on another clinician checklist', async () => {
+    it('allows an admin to act on another clinician run', async () => {
       setChecklistState(ChecklistStatus.DRAFT, 'clinician-2');
       setUpdatedChecklist(ChecklistStatus.ACTIVE);
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
 
       await expect(
         service.startChecklist('checklist-1', admin, audit)
@@ -307,39 +408,37 @@ describe('ChecklistsService', () => {
       });
     });
 
-    it('refuses a missing checklist', async () => {
-      prismaMocks.infusionChecklist.findUnique.mockResolvedValue(null);
+    it('refuses a missing run', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(null);
 
       await expect(
         service.startChecklist('missing', clinician, audit)
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(prismaMocks.infusionChecklist.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses a stale transition when another write changed the status', async () => {
       setChecklistState(ChecklistStatus.DRAFT);
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 0 });
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
         service.startChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(
-        prismaMocks.infusionChecklist.findUniqueOrThrow
-      ).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.findUniqueOrThrow).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 
   describe('completeStep', () => {
-    it('marks an owned step complete on an ACTIVE checklist and audits it', async () => {
+    it('marks an owned step complete on an ACTIVE run and audits it', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
       const completedAt = new Date('2026-01-01T11:00:00.000Z');
-      prismaMocks.checklistStep.findFirst.mockResolvedValue({
+      prismaMocks.checklistRunStep.findFirst.mockResolvedValue({
         id: 'step-1',
         isCompleted: false,
       });
-      prismaMocks.checklistStep.updateMany.mockResolvedValue({ count: 1 });
-      prismaMocks.checklistStep.findUniqueOrThrow.mockResolvedValue({
+      prismaMocks.checklistRunStep.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRunStep.findUniqueOrThrow.mockResolvedValue({
         id: 'step-1',
         isCompleted: true,
         completedAt,
@@ -361,10 +460,10 @@ describe('ChecklistsService', () => {
         completedBy: clinician.id,
       });
 
-      expect(prismaMocks.checklistStep.updateMany).toHaveBeenCalledWith({
+      expect(prismaMocks.checklistRunStep.updateMany).toHaveBeenCalledWith({
         where: {
           id: 'step-1',
-          checklistId: 'checklist-1',
+          runId: 'checklist-1',
           isCompleted: false,
         },
         data: {
@@ -377,10 +476,10 @@ describe('ChecklistsService', () => {
       expectAuditEvent({
         userId: clinician.id,
         action: 'COMPLETE_STEP',
-        resourceType: 'ChecklistStep',
+        resourceType: 'ChecklistRunStep',
         resourceId: 'step-1',
-        checklistId: 'checklist-1',
-        checklistStepId: 'step-1',
+        checklistRunId: 'checklist-1',
+        checklistRunStepId: 'step-1',
         oldValues: { isCompleted: false },
         newValues: {
           isCompleted: true,
@@ -391,28 +490,28 @@ describe('ChecklistsService', () => {
       expectOneTransaction();
     });
 
-    it('refuses a step that belongs to another checklist', async () => {
+    it('refuses a step that belongs to another run', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.checklistStep.findFirst.mockResolvedValue(null);
+      prismaMocks.checklistRunStep.findFirst.mockResolvedValue(null);
 
       await expect(
         service.completeStep('checklist-1', 'step-9', clinician, audit)
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(prismaMocks.checklistStep.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRunStep.updateMany).not.toHaveBeenCalled();
     });
 
-    it('refuses steps on a DRAFT checklist', async () => {
+    it('refuses steps on a DRAFT run', async () => {
       setChecklistState(ChecklistStatus.DRAFT);
 
       await expect(
         service.completeStep('checklist-1', 'step-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(prismaMocks.checklistStep.findFirst).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRunStep.findFirst).not.toHaveBeenCalled();
     });
 
     it('refuses an already completed step', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.checklistStep.findFirst.mockResolvedValue({
+      prismaMocks.checklistRunStep.findFirst.mockResolvedValue({
         id: 'step-1',
         isCompleted: true,
       });
@@ -420,33 +519,33 @@ describe('ChecklistsService', () => {
       await expect(
         service.completeStep('checklist-1', 'step-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(prismaMocks.checklistStep.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRunStep.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses a stale step completion', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.checklistStep.findFirst.mockResolvedValue({
+      prismaMocks.checklistRunStep.findFirst.mockResolvedValue({
         id: 'step-1',
         isCompleted: false,
       });
-      prismaMocks.checklistStep.updateMany.mockResolvedValue({ count: 0 });
+      prismaMocks.checklistRunStep.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
         service.completeStep('checklist-1', 'step-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
       expect(
-        prismaMocks.checklistStep.findUniqueOrThrow
+        prismaMocks.checklistRunStep.findUniqueOrThrow
       ).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 
   describe('completeChecklist', () => {
-    it('completes an ACTIVE checklist when every step is complete', async () => {
+    it('completes an ACTIVE run when every step is complete', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
       const completedAt = new Date('2026-01-01T12:00:00.000Z');
-      prismaMocks.checklistStep.count.mockResolvedValue(0);
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRunStep.count.mockResolvedValue(0);
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
       setUpdatedChecklist(ChecklistStatus.COMPLETED, { completedAt });
 
       await expect(
@@ -457,7 +556,7 @@ describe('ChecklistsService', () => {
         completedAt,
       });
 
-      expect(prismaMocks.infusionChecklist.updateMany).toHaveBeenCalledWith({
+      expect(prismaMocks.checklistRun.updateMany).toHaveBeenCalledWith({
         where: { id: 'checklist-1', status: ChecklistStatus.ACTIVE },
         data: {
           status: ChecklistStatus.COMPLETED,
@@ -466,10 +565,10 @@ describe('ChecklistsService', () => {
       });
       expectAuditEvent({
         userId: clinician.id,
-        action: 'COMPLETE_CHECKLIST',
-        resourceType: 'InfusionChecklist',
+        action: 'COMPLETE_CHECKLIST_RUN',
+        resourceType: 'ChecklistRun',
         resourceId: 'checklist-1',
-        checklistId: 'checklist-1',
+        checklistRunId: 'checklist-1',
         oldValues: { status: ChecklistStatus.ACTIVE },
         newValues: {
           status: ChecklistStatus.COMPLETED,
@@ -479,45 +578,43 @@ describe('ChecklistsService', () => {
       expectOneTransaction();
     });
 
-    it('refuses to complete a checklist with incomplete steps', async () => {
+    it('refuses to complete a run with incomplete steps', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.checklistStep.count.mockResolvedValue(2);
+      prismaMocks.checklistRunStep.count.mockResolvedValue(2);
 
       await expect(
         service.completeChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(prismaMocks.infusionChecklist.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
 
-    it('refuses to complete a DRAFT checklist', async () => {
+    it('refuses to complete a DRAFT run', async () => {
       setChecklistState(ChecklistStatus.DRAFT);
 
       await expect(
         service.completeChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(prismaMocks.checklistStep.count).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRunStep.count).not.toHaveBeenCalled();
     });
 
-    it('refuses a stale checklist completion', async () => {
+    it('refuses a stale run completion', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.checklistStep.count.mockResolvedValue(0);
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 0 });
+      prismaMocks.checklistRunStep.count.mockResolvedValue(0);
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
         service.completeChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(
-        prismaMocks.infusionChecklist.findUniqueOrThrow
-      ).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.findUniqueOrThrow).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 
   describe('cancelChecklist', () => {
-    it('cancels an ACTIVE checklist with a reason and audits it', async () => {
+    it('cancels an ACTIVE run with a reason and audits it', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
       setUpdatedChecklist(ChecklistStatus.CANCELLED, {
         notes: 'Patient absent',
       });
@@ -535,7 +632,7 @@ describe('ChecklistsService', () => {
         notes: 'Patient absent',
       });
 
-      expect(prismaMocks.infusionChecklist.updateMany).toHaveBeenCalledWith({
+      expect(prismaMocks.checklistRun.updateMany).toHaveBeenCalledWith({
         where: { id: 'checklist-1', status: ChecklistStatus.ACTIVE },
         data: {
           status: ChecklistStatus.CANCELLED,
@@ -544,10 +641,10 @@ describe('ChecklistsService', () => {
       });
       expectAuditEvent({
         userId: clinician.id,
-        action: 'CANCEL_CHECKLIST',
-        resourceType: 'InfusionChecklist',
+        action: 'CANCEL_CHECKLIST_RUN',
+        resourceType: 'ChecklistRun',
         resourceId: 'checklist-1',
-        checklistId: 'checklist-1',
+        checklistRunId: 'checklist-1',
         oldValues: { status: ChecklistStatus.ACTIVE },
         newValues: {
           status: ChecklistStatus.CANCELLED,
@@ -557,34 +654,32 @@ describe('ChecklistsService', () => {
       expectOneTransaction();
     });
 
-    it('refuses to cancel a COMPLETED checklist', async () => {
+    it('refuses to cancel a COMPLETED run', async () => {
       setChecklistState(ChecklistStatus.COMPLETED);
 
       await expect(
         service.cancelChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(prismaMocks.infusionChecklist.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
     });
 
-    it('refuses to cancel another clinician checklist', async () => {
+    it('refuses to cancel another clinician run', async () => {
       setChecklistState(ChecklistStatus.ACTIVE, 'clinician-2');
 
       await expect(
         service.cancelChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(prismaMocks.infusionChecklist.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses a stale cancellation', async () => {
       setChecklistState(ChecklistStatus.ACTIVE);
-      prismaMocks.infusionChecklist.updateMany.mockResolvedValue({ count: 0 });
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
         service.cancelChecklist('checklist-1', clinician, audit)
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(
-        prismaMocks.infusionChecklist.findUniqueOrThrow
-      ).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRun.findUniqueOrThrow).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });

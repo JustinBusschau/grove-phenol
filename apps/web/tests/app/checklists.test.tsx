@@ -67,38 +67,64 @@ const user = {
   role: 'CLINICIAN',
 };
 
-const medications = [
-  {
+const patient = {
+  id: 'patient-1',
+  reference: 'PT-ABC123',
+  displayLabel: 'JustinB',
+  status: 'ACTIVE',
+};
+
+const secondPatient = {
+  id: 'patient-2',
+  reference: 'PT-XYZ789',
+  displayLabel: 'AdaL',
+  status: 'ACTIVE',
+};
+
+const template = {
+  id: 'template-1',
+  name: 'Immunoglobulin infusion',
+  description: 'Standard protocol',
+  version: 2,
+  isActive: true,
+  medication: {
     id: 'med-1',
     name: 'Immunoglobulin',
-    description: 'IV infusion',
     concentration: '10g',
     unit: 'vial',
   },
-];
+  steps: [
+    {
+      id: 'template-step-1',
+      title: 'Confirm patient reference',
+      order: 1,
+    },
+  ],
+};
 
 const activeChecklist = {
   id: 'checklist-1',
-  patientId: 'PT-ABC123',
+  patient,
+  template,
   status: 'ACTIVE' as const,
   createdAt: '2026-11-30T09:00:00.000Z',
-  medication: { name: 'Immunoglobulin' },
 };
 
 const draftChecklist = {
   id: 'checklist-2',
-  patientId: 'PT-XYZ789',
+  patient: secondPatient,
+  template,
   status: 'DRAFT' as const,
   createdAt: '2026-11-30T09:30:00.000Z',
 };
 
 const detailChecklist = {
   id: 'checklist-1',
-  patientId: 'PT-ABC123',
+  patient,
+  template,
   status: 'DRAFT' as const,
   createdAt: '2026-11-30T09:00:00.000Z',
   notes: 'Prepare according to local protocol.',
-  medication: { name: 'Immunoglobulin' },
   clinician: { firstName: 'Test', lastName: 'Clinician' },
   steps: [
     {
@@ -112,12 +138,22 @@ const detailChecklist = {
     {
       id: 'audit-1',
       action: 'CREATE_CHECKLIST',
-      resourceType: 'InfusionChecklist',
+      resourceType: 'ChecklistRun',
       resourceId: 'checklist-1',
       createdAt: '2026-11-30T09:00:00.000Z',
       user: { firstName: 'Test', lastName: 'Clinician' },
+      ipAddress: '203.0.113.4',
     },
   ],
+};
+
+const defaultApiImplementation = async (path: string) => {
+  if (path === '/patients?status=ACTIVE') return [patient, secondPatient];
+  if (path === '/process-templates') return [template];
+  if (path === '/checklists') return [activeChecklist, draftChecklist];
+  if (path === '/checklists/checklist-1') return detailChecklist;
+  if (path === '/medications') return [template.medication];
+  return {};
 };
 
 describe('checklist pages', () => {
@@ -127,7 +163,7 @@ describe('checklist pages', () => {
     navigationMock.__setChecklistId('checklist-1');
     mockedIsAuthenticated.mockReturnValue(true);
     mockedGetUser.mockReturnValue(user);
-    mockedApiRequest.mockResolvedValue([]);
+    mockedApiRequest.mockImplementation(defaultApiImplementation);
   });
 
   describe('ChecklistsPage', () => {
@@ -150,24 +186,25 @@ describe('checklist pages', () => {
       expect(mockedApiRequest).not.toHaveBeenCalled();
     });
 
-    it('lists active and closed checklists with detail links', async () => {
-      mockedApiRequest.mockResolvedValue([activeChecklist, draftChecklist]);
-
+    it('lists runs with patient, template and detail links', async () => {
       render(<ChecklistsPage />);
 
-      expect(await screen.findByText('PT-ABC123')).toBeInTheDocument();
+      expect(await screen.findByText('JustinB')).toBeInTheDocument();
+      expect(screen.getByText('PT-ABC123')).toBeInTheDocument();
+      expect(screen.getByText('AdaL')).toBeInTheDocument();
       expect(screen.getByText('PT-XYZ789')).toBeInTheDocument();
-      expect(screen.getByText('Immunoglobulin')).toBeInTheDocument();
+      expect(
+        screen.getAllByText(/immunoglobulin infusion \(v2\)/i)
+      ).toHaveLength(2);
       expect(screen.getAllByRole('link', { name: /view/i })[0]).toHaveAttribute(
         'href',
         '/checklists/detail?checklist=checklist-1'
       );
-      expect(
-        screen.getByText(/no completed or cancelled/i)
-      ).toBeInTheDocument();
     });
 
-    it('shows empty states when there are no checklists', async () => {
+    it('shows empty states when there are no runs', async () => {
+      mockedApiRequest.mockResolvedValue([]);
+
       render(<ChecklistsPage />);
 
       expect(
@@ -214,13 +251,6 @@ describe('checklist pages', () => {
   });
 
   describe('NewChecklistPage', () => {
-    beforeEach(() => {
-      mockedApiRequest.mockImplementation(async (path: string) => {
-        if (path === '/medications') return medications;
-        return { id: 'checklist-1' };
-      });
-    });
-
     it('redirects unauthenticated visitors and inconsistent auth state', () => {
       mockedIsAuthenticated.mockReturnValue(false);
       const { unmount } = render(<NewChecklistPage />);
@@ -235,35 +265,58 @@ describe('checklist pages', () => {
       expect(mockPush).toHaveBeenCalledWith('/login?expired=1');
     });
 
-    it('loads medication options', async () => {
+    it('filters patients by display label or reference and never asks for a raw reference', async () => {
+      render(<NewChecklistPage />);
+      await screen.findByText(/justinb \(pt-abc123\)/i);
+
+      expect(screen.queryByLabelText(/patient reference/i)).toBeNull();
+
+      fireEvent.change(screen.getByLabelText(/find a patient/i), {
+        target: { value: 'xyz' },
+      });
+
+      expect(screen.queryByText(/justinb \(pt-abc123\)/i)).toBeNull();
+      expect(screen.getByText(/adal \(pt-xyz789\)/i)).toBeInTheDocument();
+    });
+
+    it('shows links when there are no active patients or templates', async () => {
+      mockedApiRequest.mockImplementation(async (path: string) => {
+        if (path === '/patients?status=ACTIVE') return [];
+        if (path === '/process-templates') return [];
+        return {};
+      });
+
       render(<NewChecklistPage />);
 
       expect(
-        await screen.findByRole('option', { name: /immunoglobulin/i })
+        await screen.findByRole('link', { name: /create a patient/i })
+      ).toHaveAttribute('href', '/patients/new');
+      expect(
+        screen.getByRole('link', { name: /create a process template/i })
+      ).toHaveAttribute('href', '/process-templates/new');
+    });
+
+    it('requires an existing patient and template before posting', async () => {
+      render(<NewChecklistPage />);
+      await screen.findByText(/justinb \(pt-abc123\)/i);
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /create checklist/i })
+      );
+      expect(
+        await screen.findByText(/select an existing patient/i)
       ).toBeInTheDocument();
-    });
-
-    it('shows medication load errors', async () => {
-      mockedApiRequest.mockRejectedValueOnce(new MockApiError('Denied', 403));
-      render(<NewChecklistPage />);
-      expect(await screen.findByText('Denied')).toBeInTheDocument();
-    });
-
-    it('rejects identifying patient values before posting', async () => {
-      render(<NewChecklistPage />);
-      await screen.findByRole('option', { name: /immunoglobulin/i });
-
-      fireEvent.change(screen.getByLabelText(/patient reference/i), {
-        target: { value: 'Jane Smith' },
-      });
-      fireEvent.submit(
-        screen
-          .getByRole('button', { name: /create checklist/i })
-          .closest('form')!
+      expect(mockedApiRequest).not.toHaveBeenCalledWith(
+        '/checklists',
+        expect.anything()
       );
 
+      fireEvent.click(screen.getByLabelText(/justinb \(pt-abc123\)/i));
+      fireEvent.click(
+        screen.getByRole('button', { name: /create checklist/i })
+      );
       expect(
-        await screen.findByText(/enter an opaque reference/i)
+        await screen.findByText(/select an existing process template/i)
       ).toBeInTheDocument();
       expect(mockedApiRequest).not.toHaveBeenCalledWith(
         '/checklists',
@@ -271,17 +324,24 @@ describe('checklist pages', () => {
       );
     });
 
-    it('creates a checklist with optional fields and navigates to detail', async () => {
-      render(<NewChecklistPage />);
-      await screen.findByRole('option', { name: /immunoglobulin/i });
+    it('creates a run with patientId, templateId and optional notes', async () => {
+      mockedApiRequest.mockImplementation(async (path: string, options?) => {
+        if (path === '/patients?status=ACTIVE') return [patient, secondPatient];
+        if (path === '/process-templates') return [template];
+        if (path === '/checklists' && options?.method === 'POST') {
+          return { id: 'checklist-1' };
+        }
+        return {};
+      });
 
-      fireEvent.change(screen.getByLabelText(/patient reference/i), {
-        target: { value: 'PT-ABC123' },
+      render(<NewChecklistPage />);
+      await screen.findByText(/justinb \(pt-abc123\)/i);
+
+      fireEvent.click(screen.getByLabelText(/justinb \(pt-abc123\)/i));
+      fireEvent.change(screen.getByLabelText(/process template/i), {
+        target: { value: 'template-1' },
       });
-      fireEvent.change(screen.getByLabelText(/medication/i), {
-        target: { value: 'med-1' },
-      });
-      fireEvent.change(screen.getByLabelText(/notes/i), {
+      fireEvent.change(screen.getByLabelText(/notes \(optional\)/i), {
         target: { value: '  Prepare carefully  ' },
       });
       fireEvent.click(
@@ -296,41 +356,46 @@ describe('checklist pages', () => {
       expect(mockedApiRequest).toHaveBeenCalledWith('/checklists', {
         method: 'POST',
         body: {
-          patientId: 'PT-ABC123',
-          medicationId: 'med-1',
+          patientId: 'patient-1',
+          templateId: 'template-1',
           notes: 'Prepare carefully',
         },
       });
     });
 
-    it('creates a checklist without optional fields', async () => {
+    it('creates a run without optional notes and handles create errors', async () => {
       render(<NewChecklistPage />);
-      await screen.findByRole('option', { name: /immunoglobulin/i });
+      await screen.findByText(/justinb \(pt-abc123\)/i);
 
-      fireEvent.change(screen.getByLabelText(/patient reference/i), {
-        target: { value: 'PT-XYZ789' },
+      fireEvent.click(screen.getByLabelText(/adal \(pt-xyz789\)/i));
+      fireEvent.change(screen.getByLabelText(/process template/i), {
+        target: { value: 'template-1' },
       });
       fireEvent.click(
         screen.getByRole('button', { name: /create checklist/i })
       );
 
-      await waitFor(() => expect(mockPush).toHaveBeenCalled());
-      expect(mockedApiRequest).toHaveBeenCalledWith('/checklists', {
-        method: 'POST',
-        body: { patientId: 'PT-XYZ789' },
-      });
-    });
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith('/checklists', {
+          method: 'POST',
+          body: { patientId: 'patient-2', templateId: 'template-1' },
+        })
+      );
 
-    it('handles create errors', async () => {
-      mockedApiRequest.mockImplementation(async (path: string) => {
-        if (path === '/medications') return medications;
-        throw new MockApiError('Not allowed', 403);
+      mockedApiRequest.mockImplementation(async (path: string, options?) => {
+        if (path === '/patients?status=ACTIVE') return [patient];
+        if (path === '/process-templates') return [template];
+        if (path === '/checklists' && options?.method === 'POST') {
+          throw new MockApiError('Not allowed', 403);
+        }
+        return {};
       });
 
       render(<NewChecklistPage />);
-      await screen.findByRole('option', { name: /immunoglobulin/i });
-      fireEvent.change(screen.getByLabelText(/patient reference/i), {
-        target: { value: 'PT-ABC123' },
+      await screen.findByText(/justinb \(pt-abc123\)/i);
+      fireEvent.click(screen.getByLabelText(/justinb \(pt-abc123\)/i));
+      fireEvent.change(screen.getByLabelText(/process template/i), {
+        target: { value: 'template-1' },
       });
       fireEvent.click(
         screen.getByRole('button', { name: /create checklist/i })
@@ -341,13 +406,6 @@ describe('checklist pages', () => {
   });
 
   describe('ChecklistDetailPage', () => {
-    beforeEach(() => {
-      mockedApiRequest.mockImplementation(async (path: string) => {
-        if (path === '/checklists/checklist-1') return detailChecklist;
-        return {};
-      });
-    });
-
     it('redirects unauthenticated visitors and inconsistent auth state', () => {
       mockedIsAuthenticated.mockReturnValue(false);
       const { unmount } = render(<ChecklistDetailPage />);
@@ -373,12 +431,18 @@ describe('checklist pages', () => {
       expect(mockedApiRequest).not.toHaveBeenCalled();
     });
 
-    it('loads checklist details, steps and audit events', async () => {
+    it('shows patient, template, clinician, steps and audit events without IP addresses', async () => {
       render(<ChecklistDetailPage />);
 
-      expect(await screen.findByText('PT-ABC123')).toBeInTheDocument();
+      expect(await screen.findByText('JustinB')).toBeInTheDocument();
+      expect(screen.getByText('PT-ABC123')).toBeInTheDocument();
+      expect(
+        screen.getByText('Immunoglobulin infusion (v2)')
+      ).toBeInTheDocument();
+      expect(screen.getByText('Test Clinician')).toBeInTheDocument();
       expect(screen.getByText('Confirm patient reference')).toBeInTheDocument();
       expect(screen.getByText('CREATE_CHECKLIST')).toBeInTheDocument();
+      expect(screen.queryByText('203.0.113.4')).toBeNull();
       expect(
         screen.getByRole('button', { name: /start checklist/i })
       ).toBeInTheDocument();

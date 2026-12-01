@@ -12,8 +12,23 @@ export interface User {
 
 export interface Role {
   id: string;
-  name: 'admin' | 'clinician';
+  name: 'ADMIN' | 'CLINICIAN';
   description: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type PatientStatus = 'ACTIVE' | 'ARCHIVED';
+
+/**
+ * displayLabel is the single signed-off MVP PII exception: preferred name plus
+ * surname initial, for example "JustinB". Do not add further identifying data.
+ */
+export interface Patient {
+  id: string;
+  reference: string;
+  displayLabel: string;
+  status: PatientStatus;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,22 +44,50 @@ export interface Medication {
   updatedAt: Date;
 }
 
-export interface InfusionChecklist {
+export interface ProcessStepTemplate {
   id: string;
-  patientId: string;
-  medicationId: string;
-  status: 'draft' | 'active' | 'completed' | 'cancelled';
-  startedAt?: Date;
-  completedAt?: Date;
-  clinicianId: string;
-  notes?: string;
+  templateId: string;
+  title: string;
+  description?: string;
+  order: number;
+  createdAt: Date;
+}
+
+export interface ProcessTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  version: number;
+  isActive: boolean;
+  medicationId?: string;
+  medication?: Medication;
+  steps: ProcessStepTemplate[];
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface ChecklistStep {
+export type ChecklistStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+
+export interface ChecklistRun {
   id: string;
-  checklistId: string;
+  patientId: string;
+  templateId: string;
+  templateVersion: number;
+  status: ChecklistStatus;
+  startedAt?: Date;
+  completedAt?: Date;
+  clinicianId: string;
+  notes?: string;
+  patient?: Patient;
+  template?: ProcessTemplate;
+  steps?: ChecklistRunStep[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ChecklistRunStep {
+  id: string;
+  runId: string;
   title: string;
   description?: string;
   order: number;
@@ -62,6 +105,8 @@ export interface AuditEvent {
   action: string;
   resourceType: string;
   resourceId: string;
+  checklistRunId?: string;
+  checklistRunStepId?: string;
   oldValues?: Record<string, any>;
   newValues?: Record<string, any>;
   ipAddress: string;

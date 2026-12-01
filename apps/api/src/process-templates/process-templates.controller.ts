@@ -1,0 +1,77 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { AuthenticatedRequest } from '../auth/types';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { Audit, AuditContext } from '../common/audit/audit-context';
+import {
+  ApiAuthenticatedRoute,
+  ApiInvalidRequest,
+  ApiMissingResource,
+} from '../common/swagger/api-errors';
+import { CreateProcessTemplateDto } from './dto/create-process-template.dto';
+import { ProcessTemplatesService } from './process-templates.service';
+
+@ApiTags('process-templates')
+@Controller('process-templates')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class ProcessTemplatesController {
+  constructor(private readonly service: ProcessTemplatesService) {}
+
+  @Get()
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({ summary: 'Get active reusable process templates' })
+  @ApiAuthenticatedRoute()
+  @ApiResponse({ status: 200, description: 'Templates retrieved successfully' })
+  async findAll() {
+    return this.service.findAll();
+  }
+
+  @Get(':id')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({ summary: 'Get a process template with ordered steps' })
+  @ApiAuthenticatedRoute()
+  @ApiResponse({ status: 200, description: 'Template found' })
+  @ApiMissingResource('Process template not found')
+  async findById(@Param('id') id: string) {
+    return this.service.findById(id);
+  }
+
+  @Post()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Create a new process template version' })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid process template or step data')
+  @ApiResponse({ status: 201, description: 'Template created successfully' })
+  async create(
+    @Body() data: CreateProcessTemplateDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.service.create(data, req.user, audit);
+  }
+
+  @Put(':id/deactivate')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Deactivate a process template version' })
+  @ApiAuthenticatedRoute()
+  @ApiMissingResource('Process template not found')
+  @ApiResponse({ status: 200, description: 'Template deactivated' })
+  async deactivate(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.service.deactivate(id, req.user, audit);
+  }
+}

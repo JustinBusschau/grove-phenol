@@ -1,9 +1,17 @@
 import { ChecklistsModule } from './checklists/checklists.module';
 import { MedicationsModule } from './medications/medications.module';
+import { PatientsModule } from './patients/patients.module';
+import { ProcessTemplatesModule } from './process-templates/process-templates.module';
 import { UsersModule } from './users/users.module';
 import { workflowModulesFor } from './workflow-modules';
 
-const workflowModules = [UsersModule, MedicationsModule, ChecklistsModule];
+const workflowModules = [
+  UsersModule,
+  MedicationsModule,
+  PatientsModule,
+  ProcessTemplatesModule,
+  ChecklistsModule,
+];
 
 describe('workflowModulesFor', () => {
   it('registers workflow modules outside production', () => {

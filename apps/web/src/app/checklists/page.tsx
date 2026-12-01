@@ -10,13 +10,13 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../lib/auth';
 import { ApiError, apiRequest } from '../../lib/api-client';
-import { Checklist, isActiveChecklist } from '../../lib/checklists';
+import { ChecklistRun, isActiveChecklist } from '../../lib/checklists';
 
 function ChecklistList({
   checklists,
   emptyMessage,
 }: {
-  checklists: Checklist[];
+  checklists: ChecklistRun[];
   emptyMessage: string;
 }) {
   if (checklists.length === 0) {
@@ -28,9 +28,10 @@ function ChecklistList({
       {checklists.map((checklist) => (
         <li key={checklist.id} className="checklist-item">
           <div>
-            <strong>{checklist.patientId}</strong>
+            <strong>{checklist.patient.displayLabel}</strong>
+            <p className="text-muted mb-0">{checklist.patient.reference}</p>
             <p className="text-muted mb-0">
-              {checklist.medication?.name ?? 'Medication not selected'}
+              {checklist.template.name} (v{checklist.template.version})
             </p>
           </div>
           <div className="checklist-item-actions">
@@ -49,7 +50,7 @@ function ChecklistList({
 }
 
 export default function ChecklistsPage() {
-  const [checklists, setChecklists] = useState<Checklist[]>([]);
+  const [checklists, setChecklists] = useState<ChecklistRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const { push } = useRouter();
@@ -57,7 +58,7 @@ export default function ChecklistsPage() {
   const fetchChecklists = useCallback(async () => {
     setLoadError('');
     try {
-      const data = await apiRequest<Checklist[]>('/checklists');
+      const data = await apiRequest<ChecklistRun[]>('/checklists');
       setChecklists(data);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {

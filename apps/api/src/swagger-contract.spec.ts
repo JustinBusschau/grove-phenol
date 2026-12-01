@@ -7,6 +7,10 @@ import { ChecklistsController } from './checklists/checklists.controller';
 import { ChecklistsService } from './checklists/checklists.service';
 import { MedicationsController } from './medications/medications.controller';
 import { MedicationsService } from './medications/medications.service';
+import { PatientsController } from './patients/patients.controller';
+import { PatientsService } from './patients/patients.service';
+import { ProcessTemplatesController } from './process-templates/process-templates.controller';
+import { ProcessTemplatesService } from './process-templates/process-templates.service';
 import { UsersController } from './users/users.controller';
 import { UsersService } from './users/users.service';
 
@@ -22,12 +26,16 @@ describe('Swagger contract', () => {
         AuthController,
         ChecklistsController,
         MedicationsController,
+        PatientsController,
+        ProcessTemplatesController,
         UsersController,
       ],
       providers: [
         { provide: AuthService, useValue: { login: jest.fn() } },
         { provide: ChecklistsService, useValue: {} },
         { provide: MedicationsService, useValue: {} },
+        { provide: PatientsService, useValue: {} },
+        { provide: ProcessTemplatesService, useValue: {} },
         { provide: UsersService, useValue: { findAll: jest.fn() } },
       ],
     }).compile();
@@ -52,6 +60,48 @@ describe('Swagger contract', () => {
     );
   });
 
+  it('documents patient search, creation and archive routes', () => {
+    expect(document.paths['/patients']?.get?.security).toEqual([
+      { bearer: [] },
+    ]);
+    expect(document.paths['/patients']?.post?.security).toEqual([
+      { bearer: [] },
+    ]);
+    expect(document.paths['/patients/{id}/status']?.put?.security).toEqual([
+      { bearer: [] },
+    ]);
+
+    const schemas = document.components?.schemas ?? {};
+    const createPatient = schemas.CreatePatientDto as {
+      required?: string[];
+    };
+
+    expect(createPatient.required).toEqual(
+      expect.arrayContaining(['preferredName', 'surnameInitial'])
+    );
+  });
+
+  it('documents versioned process-template routes', () => {
+    expect(document.paths['/process-templates']?.get?.security).toEqual([
+      { bearer: [] },
+    ]);
+    expect(document.paths['/process-templates']?.post?.security).toEqual([
+      { bearer: [] },
+    ]);
+    expect(
+      document.paths['/process-templates/{id}/deactivate']?.put?.security
+    ).toEqual([{ bearer: [] }]);
+
+    const schemas = document.components?.schemas ?? {};
+    const createTemplate = schemas.CreateProcessTemplateDto as {
+      required?: string[];
+    };
+
+    expect(createTemplate.required).toEqual(
+      expect.arrayContaining(['name', 'steps'])
+    );
+  });
+
   it('documents validated request schemas for write bodies', () => {
     const schemas = document.components?.schemas ?? {};
     const createChecklist = schemas.CreateChecklistDto as {
@@ -61,7 +111,9 @@ describe('Swagger contract', () => {
       required?: string[];
     };
 
-    expect(createChecklist.required).toContain('patientId');
+    expect(createChecklist.required).toEqual(
+      expect.arrayContaining(['patientId', 'templateId'])
+    );
     expect(createMedication.required).toEqual(
       expect.arrayContaining(['name', 'concentration', 'unit'])
     );

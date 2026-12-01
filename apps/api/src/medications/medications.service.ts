@@ -18,9 +18,9 @@ export class MedicationsService {
     return this.prisma.medication.findUnique({
       where: { id },
       include: {
-        checklists: {
-          where: { status: { not: 'CANCELLED' } },
-          orderBy: { createdAt: 'desc' },
+        processTemplates: {
+          where: { isActive: true },
+          orderBy: { updatedAt: 'desc' },
           take: 5,
         },
       },

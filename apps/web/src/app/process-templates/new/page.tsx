@@ -1,0 +1,326 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  getUser,
+  isAuthenticated,
+  logout,
+  SESSION_EXPIRED_PATH,
+} from '../../../lib/auth';
+import { ApiError, apiRequest } from '../../../lib/api-client';
+import { MedicationOption, ProcessTemplate } from '../../../lib/checklists';
+
+interface StepRow {
+  title: string;
+  description: string;
+  order: string;
+}
+
+const emptyStep: StepRow = { title: '', description: '', order: '1' };
+
+export default function NewProcessTemplatePage() {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [medicationId, setMedicationId] = useState('');
+  const [medications, setMedications] = useState<MedicationOption[]>([]);
+  const [steps, setSteps] = useState<StepRow[]>([{ ...emptyStep }]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const { push } = useRouter();
+
+  const fetchMedications = useCallback(async () => {
+    setLoadError('');
+    try {
+      const data = await apiRequest<MedicationOption[]>('/medications');
+      setMedications(data);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setLoadError(
+        error instanceof Error ? error.message : 'Unable to load medications'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [push]);
+
+  useEffect(() => {
+    if (!isAuthenticated()) {
+      push('/login');
+      return;
+    }
+
+    if (!getUser()) {
+      logout();
+      push(SESSION_EXPIRED_PATH);
+      return;
+    }
+
+    fetchMedications();
+  }, [push, fetchMedications]);
+
+  const updateStep = (index: number, patch: Partial<StepRow>) => {
+    setSteps((current) =>
+      current.map((step, i) => (i === index ? { ...step, ...patch } : step))
+    );
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError('');
+    setSubmitError('');
+
+    if (!name.trim()) {
+      setFormError('Template name is required.');
+      return;
+    }
+    if (steps.length === 0 || steps.some((step) => !step.title.trim())) {
+      setFormError('Every step needs a title.');
+      return;
+    }
+    if (steps.some((step) => !Number.isInteger(Number(step.order)))) {
+      setFormError('Step order must be a whole number.');
+      return;
+    }
+
+    const orderedSteps = steps.map((step, index) => ({
+      title: step.title.trim(),
+      ...(step.description.trim()
+        ? { description: step.description.trim() }
+        : {}),
+      order: step.order.trim() === '' ? index + 1 : Number(step.order),
+    }));
+
+    setSubmitting(true);
+    try {
+      await apiRequest<ProcessTemplate>('/process-templates', {
+        method: 'POST',
+        body: {
+          name: name.trim(),
+          ...(description.trim() ? { description: description.trim() } : {}),
+          ...(medicationId ? { medicationId } : {}),
+          steps: orderedSteps,
+        },
+      });
+      push('/process-templates');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to create process template'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="container">
+      <div className="checklist-header">
+        <h1>New Process Template</h1>
+        <Link href="/process-templates" className="btn btn-secondary">
+          Back to Templates
+        </Link>
+      </div>
+
+      <div className="card">
+        {loadError && <div className="alert alert-error">{loadError}</div>}
+
+        {loading ? (
+          <p className="text-muted">Loading medications...</p>
+        ) : (
+          <form onSubmit={handleSubmit} className="checklist-form" noValidate>
+            <div className="form-group">
+              <label className="form-label" htmlFor="name">
+                Name
+              </label>
+              <input
+                id="name"
+                name="name"
+                className="form-input"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="description">
+                Template description (optional)
+              </label>
+              <textarea
+                id="description"
+                name="description"
+                className="form-input"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                rows={3}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="medicationId">
+                Medication (optional)
+              </label>
+              <select
+                id="medicationId"
+                name="medicationId"
+                className="form-input"
+                value={medicationId}
+                onChange={(event) => setMedicationId(event.target.value)}
+              >
+                <option value="">None</option>
+                {medications.map((medication) => (
+                  <option key={medication.id} value={medication.id}>
+                    {medication.name} ({medication.concentration}{' '}
+                    {medication.unit})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <fieldset className="step-fieldset">
+              <legend>Steps</legend>
+              {steps.map((step, index) => (
+                <div className="step-row" key={index}>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`step-title-${index}`}
+                    >
+                      Step {index + 1} title
+                    </label>
+                    <input
+                      id={`step-title-${index}`}
+                      className="form-input"
+                      value={step.title}
+                      onChange={(event) =>
+                        updateStep(index, { title: event.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`step-description-${index}`}
+                    >
+                      Step {index + 1} description (optional)
+                    </label>
+                    <input
+                      id={`step-description-${index}`}
+                      className="form-input"
+                      value={step.description}
+                      onChange={(event) =>
+                        updateStep(index, { description: event.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`step-order-${index}`}
+                    >
+                      Step {index + 1} order
+                    </label>
+                    <input
+                      id={`step-order-${index}`}
+                      className="form-input"
+                      type="number"
+                      min="1"
+                      value={step.order}
+                      onChange={(event) =>
+                        updateStep(index, { order: event.target.value })
+                      }
+                    />
+                  </div>
+                  {steps.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() =>
+                        setSteps((current) =>
+                          current.filter((_, i) => i !== index)
+                        )
+                      }
+                    >
+                      Remove step {index + 1}
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  setSteps((current) => [
+                    ...current,
+                    { ...emptyStep, order: String(current.length + 1) },
+                  ])
+                }
+              >
+                Add step
+              </button>
+            </fieldset>
+
+            {formError && <div className="alert alert-error">{formError}</div>}
+            {submitError && (
+              <div className="alert alert-error">{submitError}</div>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Creating...' : 'Create Process Template'}
+            </button>
+          </form>
+        )}
+      </div>
+
+      <style jsx>{`
+        .checklist-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: var(--spacing-lg);
+        }
+
+        .checklist-form {
+          max-width: 720px;
+        }
+
+        .step-fieldset {
+          border: 1px solid var(--color-border);
+          border-radius: var(--border-radius);
+          margin: var(--spacing-md) 0;
+          padding: var(--spacing-md);
+        }
+
+        .step-row {
+          border-top: 1px solid var(--color-border);
+          margin-top: var(--spacing-md);
+          padding-top: var(--spacing-md);
+        }
+
+        @media (max-width: 768px) {
+          .checklist-header {
+            flex-direction: column;
+            align-items: flex-start;
+          }
+        }
+      `}</style>
+    </div>
+  );
+}

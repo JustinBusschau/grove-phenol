@@ -43,8 +43,8 @@ describe('ChecklistsController', () => {
 
   it('uses the authenticated clinician when creating a checklist', async () => {
     const data = {
-      patientId: 'PT-ABC123',
-      medicationId: 'med-1',
+      patientId: 'patient-1',
+      templateId: 'template-1',
       notes: 'note',
     };
 

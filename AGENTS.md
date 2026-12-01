@@ -2,7 +2,7 @@
 
 > CLAUDE.md is a symlink to this file. Edit AGENTS.md directly; writing to CLAUDE.md may replace the symlink with a copy.
 
-Phenol is a clinical-safety MVP web application for medication management and infusion process checklists. The frontend is a Next.js App Router app with TypeScript in `apps/web`, the backend is a NestJS/Prisma API with PostgreSQL in `apps/api`, and shared TypeScript config and types live in `packages/config` and `packages/types`. This is a pnpm monorepo: Docker Compose at the repository root runs local services, GitHub Actions handles CI, Docker builds, deployment and Terraform workflows, and operational scripts and documentation live in `scripts/` and `docs/`. Authentication is JWT/Passport with seeded admin and clinician roles; the domain model covers medications, infusion checklists, checklist steps and audit events.
+Phenol is a clinical-safety MVP web application for medication management and reusable infusion process checklists. The frontend is a Next.js App Router app with TypeScript in `apps/web`, the backend is a NestJS/Prisma API with PostgreSQL in `apps/api`, and shared TypeScript config and types live in `packages/config` and `packages/types`. This is a pnpm monorepo: Docker Compose at the repository root runs local services, GitHub Actions handles CI, Docker builds, deployment and Terraform workflows, and operational scripts and documentation live in `scripts/` and `docs/`. Authentication is JWT/Passport with seeded admin and clinician roles; the domain model covers medications, versioned process templates, patients, patient-linked checklist runs, run steps and audit events.
 
 ## Commands
 
@@ -30,7 +30,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 ## Project layout
 
 - `apps/web`: Next.js App Router pages under `src/app`, components under `src/components`, auth helpers under `src/lib`, Jest tests under `tests`.
-- `apps/api`: NestJS modules for `auth`, `checklists`, `medications`, `users` and `health`; `common/prisma` owns `PrismaService`; `prisma/` holds the schema, migration, seed and generated client configuration.
+- `apps/api`: NestJS modules for `auth`, `checklists`, `medications`, `patients`, `process-templates`, `users` and `health`; `common/prisma` owns `PrismaService`; `prisma/` holds the schema, migrations, seed and generated client configuration.
 - `packages/config`: shared TypeScript configs (`base.json`, `nextjs.json`).
 - `packages/types`: shared interfaces; note that the API and web apps mostly define their own local types.
 - `infra/docker`: production and development Dockerfiles for both apps. There is no `infra/terraform` directory even though CI and docs refer to it.
@@ -42,7 +42,10 @@ There is no repository format script. Prettier configuration exists in `.prettie
 - Use pnpm workspaces. Package names are scoped (`@phenol/api`, `@phenol/web`, `@phenol/types`, `@phenol/config`), but root scripts use unscoped `--filter api` and `--filter web`.
 - In the API, keep controllers thin: guards and `@Roles(...)` at the controller or handler, validation DTOs with `class-validator`, business rules in services, and Swagger decorators on routes.
 - The global `ValidationPipe` uses `whitelist: true` and `forbidNonWhitelisted: true`; unexpected request fields are rejected.
-- Clinical state changes are explicit (`DRAFT`, `ACTIVE`, `COMPLETED`, `CANCELLED`) and should be recorded as audit events. Treat checklist and audit data as safety-critical.
+- Patient references are server-generated as `PT-[A-Z0-9-]{6,29}` with a total length of at most 32. Do not accept a raw patient reference on checklist creation: select an existing patient record and send its database ID.
+- `Patient.displayLabel` is the single signed-off MVP PII exception: `{PreferredName}{SurnameInitial}`, for example `JustinB`. It exists to make in-home patient selection usable. Never add DOB, NHS number, hospital number, MRN, full surname or free-text patient notes without explicit clinical sign-off.
+- A `ProcessTemplate` is a reusable, versioned process definition and owns any medication link and step definitions. A `ChecklistRun` is one use of a template for one active patient; it stores the template version and copies the steps so later template edits cannot rewrite history.
+- Clinical state changes are explicit (`DRAFT`, `ACTIVE`, `COMPLETED`, `CANCELLED`) and should be recorded as audit events. Treat checklist run, patient and audit data as safety-critical.
 - The frontend uses App Router client components marked `'use client'`, global CSS variables in `globals.css`, and no Tailwind.
 - `.windsurfrules` explicitly forbids agents from performing Git actions such as commit, push or pull. A human must do those.
 
@@ -51,10 +54,10 @@ There is no repository format script. Prettier configuration exists in `.prettie
 - `.env` files are ignored locally and must never be committed or printed. Required names include `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `API_PORT`, `WEB_PORT`, `NEXT_PUBLIC_API_URL`, `SONAR_HOST_URL` and `SONAR_TOKEN`; use `.env.example` as the template.
 - Compose files live at the repository root. `scripts/setup.sh` uses `docker compose -f docker-compose.dev.yml`; ignore any older self-hosted EC2 instructions that still mention `cd infra/docker`.
 - `docker-compose.dev.yml` mounts `./scripts/init-db.sql` for database bootstrap. If a local `.env` still contains an example `JWT_SECRET`, rotate it before starting the API; `scripts/setup.sh` now does this automatically.
-- The seed writes plaintext passwords; `pnpm --filter @phenol/api scripts:hash-passwords` converts stored passwords to bcrypt hashes.
-- `.gitignore` ignores `prisma/migrations/`, so new Prisma migrations will not be staged normally.
+- The seed now hashes its local bootstrap passwords and requires `BOOTSTRAP_*` values in production. `pnpm --filter @phenol/api scripts:hash-passwords` remains for converting older plaintext records.
+- `.gitignore` ignores `prisma/migrations/`, so new Prisma migrations will not be staged normally. The local patient/process-template/checklist-run split migration must be handled deliberately before any deployment relies on it.
 - `apps/web/tsconfig.tsbuildinfo` is tracked and is rewritten by `pnpm typecheck`; do not include incidental changes to it in unrelated work.
-- The users endpoint is a stub, and several frontend checklist pages are placeholders. Check for an existing implementation before assuming full behaviour.
+- The users endpoint is a stub. Check for an existing implementation before assuming full behaviour.
 
 ## Working in this repo
 

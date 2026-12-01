@@ -10,12 +10,17 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import { Checklist } from '../../../lib/checklists';
+import { ChecklistRun } from '../../../lib/checklists';
+
+function formatName(user?: { firstName: string; lastName: string }) {
+  if (!user) return 'Unknown';
+  return `${user.firstName} ${user.lastName}`.trim() || 'Unknown';
+}
 
 function ChecklistDetail() {
   const searchParams = useSearchParams();
   const checklistId = searchParams.get('checklist');
-  const [checklist, setChecklist] = useState<Checklist | null>(null);
+  const [checklist, setChecklist] = useState<ChecklistRun | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -27,7 +32,7 @@ function ChecklistDetail() {
 
     setLoadError('');
     try {
-      const data = await apiRequest<Checklist>(
+      const data = await apiRequest<ChecklistRun>(
         `/checklists/${encodeURIComponent(checklistId)}`
       );
       setChecklist(data);
@@ -118,18 +123,18 @@ function ChecklistDetail() {
         <>
           <section className="card">
             <div className="detail-header">
-              <h2 className="card-title">{checklist.patientId}</h2>
+              <h2 className="card-title">{checklist.patient.displayLabel}</h2>
               <span className="badge">{checklist.status}</span>
             </div>
             <dl className="detail-grid">
-              <dt>Medication</dt>
-              <dd>{checklist.medication?.name ?? 'Not selected'}</dd>
-              <dt>Clinician</dt>
+              <dt>Patient reference</dt>
+              <dd>{checklist.patient.reference}</dd>
+              <dt>Process template</dt>
               <dd>
-                {checklist.clinician
-                  ? `${checklist.clinician.firstName} ${checklist.clinician.lastName}`
-                  : 'Unknown'}
+                {checklist.template.name} (v{checklist.template.version})
               </dd>
+              <dt>Clinician</dt>
+              <dd>{formatName(checklist.clinician)}</dd>
               <dt>Created</dt>
               <dd>{new Date(checklist.createdAt).toLocaleString()}</dd>
               {checklist.startedAt && (
@@ -195,6 +200,9 @@ function ChecklistDetail() {
                       <p className="text-muted mb-0">
                         {step.isCompleted ? 'Complete' : 'Not complete'}
                       </p>
+                      {step.description && (
+                        <p className="text-muted mb-0">{step.description}</p>
+                      )}
                       {step.notes && (
                         <p className="text-muted mb-0">{step.notes}</p>
                       )}
@@ -229,11 +237,8 @@ function ChecklistDetail() {
                     <strong>{event.action}</strong>
                     <span className="text-muted">
                       {' '}
-                      by{' '}
-                      {event.user
-                        ? `${event.user.firstName} ${event.user.lastName}`
-                        : 'system'}{' '}
-                      at {new Date(event.createdAt).toLocaleString()}
+                      by {formatName(event.user)} at{' '}
+                      {new Date(event.createdAt).toLocaleString()}
                     </span>
                   </li>
                 ))}

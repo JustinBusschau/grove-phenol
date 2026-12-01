@@ -19,7 +19,7 @@ pnpm --filter @phenol/web lint     # next lint, defined
 
 ## Layout
 
-- `src/app`: route pages, `layout.tsx` and global CSS. The checklist list, creation form (`/checklists/new`) and detail view (`/checklists/detail?checklist=<id>`) are implemented; the detail route uses a query string so it survives the static export.
+- `src/app`: route pages, `layout.tsx` and global CSS. Checklist runs are listed at `/checklists`, created at `/checklists/new` and viewed at `/checklists/detail?checklist=<id>`; the detail route uses a query string so it survives the static export (do not add `/checklists/[id]`). Patients are listed and searched at `/patients` and created at `/patients/new`. Generic process templates are listed at `/process-templates` and created at `/process-templates/new`.
 - `src/components/Nav.tsx`: navigation and logout UI.
 - `src/lib/auth.ts`: API calls and localStorage token/user helpers.
 - `tests/components`: Jest/Testing Library component tests; Jest is configured through `next/jest`.
@@ -31,5 +31,6 @@ pnpm --filter @phenol/web lint     # next lint, defined
 - Auth state is held in `localStorage` keys `phenol_token` and `phenol_user`; never store sensitive data there beyond the existing JWT pattern without review.
 - `API_BASE_URL` comes from `NEXT_PUBLIC_API_URL` with a localhost fallback in `src/lib/auth.ts`; pages should import it rather than declaring a second constant.
 - Authenticated calls go through `src/lib/api-client.ts`: it attaches the bearer token, clears local auth on `401` and redirects to `/login?expired=1`, and surfaces `403` as a user-facing permission error without logging out.
-- `src/app/dashboard/page.tsx` fetches medications through the API client. Checklist pages use the same client and enforce the opaque `PT-...` reference pattern before posting; medication management is still not implemented.
+- `src/app/dashboard/page.tsx` fetches medications through the API client. All API calls go through `apiRequest`. Checklist creation posts `patientId` and `templateId` (database IDs) after selecting existing records; it never asks users to type a raw patient reference.
+- Patients are identified by a server-generated `PT-[A-Z0-9-]{6,29}` reference and the single signed-off display-label exception: `{PreferredName}{SurnameInitial}` exactly, for example `JustinB`, `BillR`, `CathyE`. Patient creation sends only `preferredName` and `surnameInitial`; do not add DOB, NHS/hospital numbers, MRN, full surname or free-text patient notes. Do not render a space or trailing dot in the display label.
 - Do not run Git-writing commands from this package; `.windsurfrules` requires a human to handle them.

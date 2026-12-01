@@ -1,14 +1,39 @@
 export type ChecklistStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
+export type PatientStatus = 'ACTIVE' | 'ARCHIVED';
+
+export interface Patient {
+  id: string;
+  reference: string;
+  displayLabel: string;
+  status: PatientStatus;
+}
+
 export interface MedicationOption {
   id: string;
   name: string;
-  description?: string;
   concentration: string;
   unit: string;
 }
 
-export interface ChecklistStep {
+export interface ProcessStepTemplate {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+}
+
+export interface ProcessTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  version: number;
+  isActive: boolean;
+  medication?: MedicationOption | null;
+  steps: ProcessStepTemplate[];
+}
+
+export interface ChecklistRunStep {
   id: string;
   title: string;
   description?: string;
@@ -30,25 +55,61 @@ export interface ChecklistAuditEvent {
   };
 }
 
-export interface Checklist {
+export interface ChecklistRun {
   id: string;
-  patientId: string;
   status: ChecklistStatus;
   notes?: string | null;
   createdAt: string;
   startedAt?: string | null;
   completedAt?: string | null;
-  medication?: MedicationOption | null;
+  patient: Patient;
+  template: ProcessTemplate;
   clinician?: {
     firstName: string;
     lastName: string;
   };
-  steps?: ChecklistStep[];
+  steps?: ChecklistRunStep[];
   auditEvents?: ChecklistAuditEvent[];
 }
 
-export const OPAQUE_PATIENT_REFERENCE = /^PT-[A-Z0-9-]{6,32}$/;
+export const OPAQUE_PATIENT_REFERENCE = /^PT-[A-Z0-9-]{6,29}$/;
 
-export function isActiveChecklist(checklist: Checklist): boolean {
+export function isActiveChecklist(checklist: ChecklistRun): boolean {
   return checklist.status === 'DRAFT' || checklist.status === 'ACTIVE';
+}
+
+// Client-side validation helpers (per instruction)
+const PREFERRED_NAME_RE = /^[A-Za-z](?:[A-Za-z'-]{0,28}[A-Za-z])?$/;
+
+export function validatePreferredName(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Preferred name is required.';
+  if (trimmed.length < 2 || trimmed.length > 30) {
+    return 'Preferred name must be 2–30 characters.';
+  }
+  if (!PREFERRED_NAME_RE.test(trimmed)) {
+    return 'Preferred name may contain letters, hyphen or apostrophe only.';
+  }
+  return null;
+}
+
+export function validateSurnameInitial(value: string): string | null {
+  const trimmed = value.trim().toUpperCase();
+  if (!trimmed) return 'Surname initial is required.';
+  if (!/^[A-Z]$/.test(trimmed)) {
+    return 'Surname initial must be a single letter A–Z.';
+  }
+  return null;
+}
+
+export function buildDisplayLabelPreview(
+  preferredName: string,
+  surnameInitial: string
+): string {
+  const pn = preferredName.trim();
+  const si = surnameInitial.trim().toUpperCase();
+  if (!pn && !si) return '';
+  if (!pn) return si;
+  if (!si) return pn;
+  return `${pn}${si}`;
 }
