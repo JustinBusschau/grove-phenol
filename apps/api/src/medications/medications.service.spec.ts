@@ -340,6 +340,29 @@ describe('MedicationsService', () => {
       });
     });
 
+    it('does not deactivate a variant through update while stock is available', async () => {
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
+        id: 'var-1',
+        medicationId: 'med-1',
+        label: '10 mL vial',
+        packSize: '10mL',
+        isActive: true,
+      });
+      prismaMocks.medicationStockVial.count.mockResolvedValue(2);
+
+      await expect(
+        service.updateVariant(
+          'med-1',
+          'var-1',
+          { isActive: false },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.medicationVariant.update).not.toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
+
     it('deactivates a variant with no available vials', async () => {
       prismaMocks.medicationVariant.findFirst.mockResolvedValue({
         id: 'var-1',

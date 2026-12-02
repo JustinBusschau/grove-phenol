@@ -181,6 +181,118 @@ describe('Medications pages', () => {
     expect(mockPush).toHaveBeenCalledWith('/medications');
   });
 
+  it('corrects a variant label and pack size for existing stock', async () => {
+    const variant = {
+      id: 'var-1',
+      label: '10 g vial',
+      packSize: '10g',
+      isActive: true,
+    };
+    const stockVial = {
+      id: 'vial-1',
+      deliveryId: 'delivery-1',
+      variantId: 'var-1',
+      lotNumber: 'PH-123Q',
+      expiry: '04/2027',
+      expiresAt: '2027-04-30T00:00:00.000Z',
+      isAvailable: true,
+      variant: { id: 'var-1', label: '10 g vial', packSize: '10g' },
+    };
+    const medication = {
+      id: 'med-1',
+      name: 'Preparation H',
+      concentration: '10',
+      unit: 'vial',
+      isActive: true,
+      variants: [variant],
+      stockDeliveries: [],
+      availableVials: [stockVial],
+    };
+    const updatedVariant = {
+      ...variant,
+      label: '10 mg vial',
+      packSize: '10mg',
+    };
+    const updatedMedication = {
+      ...medication,
+      variants: [updatedVariant],
+      availableVials: [
+        {
+          ...stockVial,
+          variant: { id: 'var-1', label: '10 mg vial', packSize: '10mg' },
+        },
+      ],
+    };
+    mockedApiRequest
+      .mockResolvedValueOnce(medication)
+      .mockResolvedValueOnce(updatedVariant)
+      .mockResolvedValueOnce(updatedMedication);
+
+    render(<EditMedicationPage />);
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Edit variant 10 g vial',
+      })
+    );
+    fireEvent.change(screen.getByLabelText(/variant label/i), {
+      target: { value: '10 mg vial' },
+    });
+    fireEvent.change(screen.getByLabelText(/variant pack size/i), {
+      target: { value: '10mg' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save variant/i }));
+
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/medications/med-1/variants/var-1',
+        {
+          method: 'PUT',
+          body: { label: '10 mg vial', packSize: '10mg' },
+        }
+      )
+    );
+    expect(await screen.findByText('10 mg vial')).toBeInTheDocument();
+    expect(screen.getAllByText('10 mg vial (10mg)')).toHaveLength(2);
+    expect(
+      screen.queryByRole('button', { name: /save variant/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides variant editing from non-admin users', async () => {
+    mockedGetUser.mockReturnValue({
+      id: 'user-2',
+      role: 'CLINICIAN',
+      email: 'c@p.local',
+      firstName: 'C',
+      lastName: 'U',
+    });
+    mockedApiRequest.mockResolvedValueOnce({
+      id: 'med-1',
+      name: 'Preparation H',
+      concentration: '10',
+      unit: 'vial',
+      isActive: true,
+      variants: [
+        {
+          id: 'var-1',
+          label: '10 mL vial',
+          packSize: '10mL',
+          isActive: true,
+        },
+      ],
+      stockDeliveries: [],
+      availableVials: [],
+    });
+
+    render(<EditMedicationPage />);
+
+    await screen.findByText('10 mL vial');
+    expect(
+      screen.queryByRole('button', { name: /edit variant/i })
+    ).not.toBeInTheDocument();
+  });
+
   it('adds variants, records delivery vials, and deactivates a variant', async () => {
     const variant = {
       id: 'var-1',

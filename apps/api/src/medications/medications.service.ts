@@ -284,6 +284,17 @@ export class MedicationsService {
         }
       }
 
+      if (data.isActive === false && existing.isActive) {
+        const availableVials = await tx.medicationStockVial.count({
+          where: { variantId, isAvailable: true },
+        });
+        if (availableVials > 0) {
+          throw new ConflictException(
+            `Cannot deactivate variant ${variantId} while ${availableVials} vial(s) are still available`
+          );
+        }
+      }
+
       const variant = await tx.medicationVariant.update({
         where: { id: variantId },
         data,

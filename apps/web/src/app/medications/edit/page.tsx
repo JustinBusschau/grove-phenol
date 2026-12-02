@@ -82,6 +82,9 @@ function EditMedication() {
     []
   );
   const [newVariant, setNewVariant] = useState(emptyVariant);
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [variantDraft, setVariantDraft] = useState(emptyVariant);
+  const [savingVariant, setSavingVariant] = useState(false);
   const [newDelivery, setNewDelivery] = useState(emptyDelivery);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -209,9 +212,59 @@ function EditMedication() {
     }
   };
 
+  const startVariantEdit = (variant: MedicationVariant) => {
+    setVariantError('');
+    setEditingVariantId(variant.id);
+    setVariantDraft({ label: variant.label, packSize: variant.packSize });
+  };
+
+  const cancelVariantEdit = () => {
+    setEditingVariantId(null);
+    setVariantDraft(emptyVariant);
+  };
+
+  const handleUpdateVariant = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setVariantError('');
+    if (!medicationId || !editingVariantId) return;
+    if (!variantDraft.label.trim() || !variantDraft.packSize.trim()) {
+      setVariantError('Variant label and pack size are required.');
+      return;
+    }
+
+    setSavingVariant(true);
+    try {
+      await apiRequest(
+        `/medications/${encodeURIComponent(medicationId)}/variants/${encodeURIComponent(editingVariantId)}`,
+        {
+          method: 'PUT',
+          body: {
+            label: variantDraft.label.trim(),
+            packSize: variantDraft.packSize.trim(),
+          },
+        }
+      );
+      cancelVariantEdit();
+      await fetchMedication();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setVariantError(
+        error instanceof Error ? error.message : 'Unable to update variant'
+      );
+    } finally {
+      setSavingVariant(false);
+    }
+  };
+
   const handleVariantDeactivate = async (variantId: string) => {
     if (!medicationId) return;
     setVariantError('');
+    if (editingVariantId === variantId) {
+      cancelVariantEdit();
+    }
     try {
       await apiRequest(
         `/medications/${encodeURIComponent(medicationId)}/variants/${encodeURIComponent(variantId)}`,
@@ -406,8 +459,10 @@ function EditMedication() {
               <h2 className="card-title">Pack-size variants</h2>
             </div>
             <p className="text-muted">
-              Variants define pack sizes only. Lot, expiry and stock are
-              recorded on deliveries below.
+              Variants define pack sizes only. Editing a variant corrects its
+              label and pack size everywhere, including existing stock and
+              deliveries. Lot, expiry and quantities are unchanged; completed
+              checklist snapshots keep the values recorded at administration.
             </p>
             {variantError && (
               <div className="alert alert-error">{variantError}</div>
@@ -425,17 +480,86 @@ function EditMedication() {
                       </div>
                     </div>
                     {isAdmin && (
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleVariantDeactivate(variant.id)}
-                      >
-                        Deactivate
-                      </button>
+                      <div className="d-flex gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-label={`Edit variant ${variant.label}`}
+                          onClick={() => startVariantEdit(variant)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleVariantDeactivate(variant.id)}
+                        >
+                          Deactivate
+                        </button>
+                      </div>
                     )}
                   </li>
                 ))}
               </ul>
+            )}
+
+            {editingVariantId && (
+              <form onSubmit={handleUpdateVariant} className="mt-2">
+                <h3>Edit variant</h3>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="variant-label">
+                    Variant label
+                  </label>
+                  <input
+                    id="variant-label"
+                    className="form-control"
+                    value={variantDraft.label}
+                    maxLength={120}
+                    onChange={(e) =>
+                      setVariantDraft({
+                        ...variantDraft,
+                        label: e.target.value,
+                      })
+                    }
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="variant-pack-size">
+                    Variant pack size
+                  </label>
+                  <input
+                    id="variant-pack-size"
+                    className="form-control"
+                    value={variantDraft.packSize}
+                    maxLength={64}
+                    onChange={(e) =>
+                      setVariantDraft({
+                        ...variantDraft,
+                        packSize: e.target.value,
+                      })
+                    }
+                    required
+                  />
+                </div>
+                <div className="d-flex gap-2">
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={savingVariant}
+                  >
+                    {savingVariant ? 'Saving...' : 'Save variant'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={cancelVariantEdit}
+                    disabled={savingVariant}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
 
             <hr />
