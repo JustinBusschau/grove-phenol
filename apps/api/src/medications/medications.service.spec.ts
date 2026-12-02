@@ -1,4 +1,8 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
@@ -15,7 +19,17 @@ interface PrismaMocks {
   };
   medicationVariant: {
     findFirst: jest.Mock;
+    findMany: jest.Mock;
     create: jest.Mock;
+    update: jest.Mock;
+  };
+  medicationStockDelivery: {
+    create: jest.Mock;
+  };
+  medicationStockVial: {
+    findMany: jest.Mock;
+    findFirst: jest.Mock;
+    count: jest.Mock;
     update: jest.Mock;
   };
   auditEvent: {
@@ -48,7 +62,17 @@ describe('MedicationsService', () => {
       },
       medicationVariant: {
         findFirst: jest.fn(),
+        findMany: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
+      },
+      medicationStockDelivery: {
+        create: jest.fn(),
+      },
+      medicationStockVial: {
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+        count: jest.fn(),
         update: jest.fn(),
       },
       auditEvent: {
@@ -90,26 +114,40 @@ describe('MedicationsService', () => {
   });
 
   describe('findById', () => {
-    it('returns a medication with templates when found', async () => {
-      const med = { id: '1', name: 'Aspirin' };
+    it('returns a medication with variants, deliveries and expiry-ordered available vials', async () => {
+      const med = { id: 'med-1', name: 'Preparation H' };
+      const vials = [{ id: 'vial-1', expiry: '04/2027' }];
       prismaMocks.medication.findUnique.mockResolvedValue(med);
-      await expect(service.findById('1')).resolves.toEqual(med);
+      prismaMocks.medicationStockVial.findMany.mockResolvedValue(vials);
+
+      await expect(service.findById('med-1')).resolves.toEqual({
+        ...med,
+        availableVials: vials,
+      });
       expect(prismaMocks.medication.findUnique).toHaveBeenCalledWith({
-        where: { id: '1' },
-        include: {
+        where: { id: 'med-1' },
+        include: expect.objectContaining({
           variants: {
             where: { isActive: true },
             orderBy: { createdAt: 'asc' },
           },
-          processTemplates: {
-            where: { isActive: true },
-            orderBy: { updatedAt: 'desc' },
-            take: 5,
-          },
-          _count: {
-            select: { processTemplates: { where: { isActive: true } } },
-          },
+          stockDeliveries: expect.any(Object),
+          processTemplates: expect.any(Object),
+          _count: expect.any(Object),
+        }),
+      });
+      expect(prismaMocks.medicationStockVial.findMany).toHaveBeenCalledWith({
+        where: {
+          isAvailable: true,
+          delivery: { medicationId: 'med-1' },
+          variant: { isActive: true },
         },
+        include: expect.any(Object),
+        orderBy: [
+          { expiresAt: 'asc' },
+          { delivery: { receivedAt: 'desc' } },
+          { id: 'asc' },
+        ],
       });
     });
 
@@ -217,73 +255,64 @@ describe('MedicationsService', () => {
     });
   });
 
-  describe('createVariant', () => {
-    it('creates a variant and audits it', async () => {
+  describe('variants', () => {
+    it('creates a pack-size variant and audits it', async () => {
       prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
       prismaMocks.medicationVariant.create.mockResolvedValue({
         id: 'var-1',
         medicationId: 'med-1',
-        label: '5 mL vial',
-        packSize: '5mL',
-        lotNumber: 'LOT-1',
-        expiry: '2027-06-30',
-        stockCount: 5,
+        label: '10 mL vial',
+        packSize: '10mL',
         isActive: true,
       });
 
       await expect(
         service.createVariant(
           'med-1',
-          {
-            label: '5 mL vial',
-            packSize: '5mL',
-            lotNumber: 'LOT-1',
-            expiry: '2027-06-30',
-            stockCount: 5,
-          },
+          { label: '10 mL vial', packSize: '10mL' },
           clinician,
           audit
         )
-      ).resolves.toMatchObject({ id: 'var-1', stockCount: 5 });
-
+      ).resolves.toMatchObject({ id: 'var-1', packSize: '10mL' });
+      expect(prismaMocks.medicationVariant.create).toHaveBeenCalledWith({
+        data: {
+          medicationId: 'med-1',
+          label: '10 mL vial',
+          packSize: '10mL',
+          isActive: true,
+        },
+      });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           action: 'CREATE_MEDICATION_VARIANT',
-          resourceType: 'MedicationVariant',
           resourceId: 'var-1',
         }),
       });
     });
 
-    it('throws when medication missing', async () => {
-      prismaMocks.medication.findUnique.mockResolvedValue(null);
+    it('refuses a duplicate pack size for the same medication', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
+        id: 'var-1',
+      });
+
       await expect(
         service.createVariant(
-          'missing',
-          {
-            label: '5 mL vial',
-            packSize: '5mL',
-            lotNumber: 'LOT-1',
-            expiry: '2027-06-30',
-            stockCount: 0,
-          },
+          'med-1',
+          { label: '10 mL vial', packSize: '10mL' },
           clinician,
           audit
         )
-      ).rejects.toBeInstanceOf(NotFoundException);
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.medicationVariant.create).not.toHaveBeenCalled();
     });
-  });
 
-  describe('updateVariant', () => {
-    it('updates variant and audits', async () => {
+    it('updates a pack-size variant and audits it', async () => {
       prismaMocks.medicationVariant.findFirst.mockResolvedValue({
         id: 'var-1',
         medicationId: 'med-1',
         label: 'Old',
         packSize: '5mL',
-        lotNumber: 'LOT-1',
-        expiry: '2027-06-30',
-        stockCount: 1,
         isActive: true,
       });
       prismaMocks.medicationVariant.update.mockResolvedValue({
@@ -291,9 +320,6 @@ describe('MedicationsService', () => {
         medicationId: 'med-1',
         label: 'New',
         packSize: '5mL',
-        lotNumber: 'LOT-1',
-        expiry: '2027-06-30',
-        stockCount: 2,
         isActive: true,
       });
 
@@ -301,12 +327,11 @@ describe('MedicationsService', () => {
         service.updateVariant(
           'med-1',
           'var-1',
-          { label: 'New', stockCount: 2 },
+          { label: 'New' },
           clinician,
           audit
         )
-      ).resolves.toMatchObject({ label: 'New', stockCount: 2 });
-
+      ).resolves.toMatchObject({ label: 'New' });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           action: 'UPDATE_MEDICATION_VARIANT',
@@ -315,7 +340,42 @@ describe('MedicationsService', () => {
       });
     });
 
-    it('throws when variant missing', async () => {
+    it('deactivates a variant with no available vials', async () => {
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
+        id: 'var-1',
+        isActive: true,
+      });
+      prismaMocks.medicationStockVial.count.mockResolvedValue(0);
+      prismaMocks.medicationVariant.update.mockResolvedValue({
+        id: 'var-1',
+        isActive: false,
+      });
+
+      await expect(
+        service.deactivateVariant('med-1', 'var-1', clinician, audit)
+      ).resolves.toEqual({ id: 'var-1', isActive: false });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'DEACTIVATE_MEDICATION_VARIANT',
+          resourceId: 'var-1',
+        }),
+      });
+    });
+
+    it('refuses to deactivate a variant that still has stock', async () => {
+      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
+        id: 'var-1',
+        isActive: true,
+      });
+      prismaMocks.medicationStockVial.count.mockResolvedValue(4);
+
+      await expect(
+        service.deactivateVariant('med-1', 'var-1', clinician, audit)
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.medicationVariant.update).not.toHaveBeenCalled();
+    });
+
+    it('throws when a variant is missing', async () => {
       prismaMocks.medicationVariant.findFirst.mockResolvedValue(null);
       await expect(
         service.updateVariant(
@@ -329,33 +389,149 @@ describe('MedicationsService', () => {
     });
   });
 
-  describe('deactivateVariant', () => {
-    it('deactivates variant and audits', async () => {
-      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
-        id: 'var-1',
-        isActive: true,
-      });
-      prismaMocks.medicationVariant.update.mockResolvedValue({
-        id: 'var-1',
-        isActive: false,
+  describe('createStockDelivery', () => {
+    const payload = {
+      receivedAt: '2026-03-01',
+      supplierReference: 'DEL-1',
+      vials: [
+        {
+          variantId: 'var-1',
+          lotNumber: 'PH-123Q',
+          expiry: '04/2027',
+          quantity: 12,
+        },
+        {
+          variantId: 'var-2',
+          lotNumber: 'PH-156K',
+          expiry: '2027-06-30',
+          quantity: 3,
+        },
+      ],
+    };
+
+    it('creates one vial per unit and audits the delivery', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.medicationVariant.findMany.mockResolvedValue([
+        { id: 'var-1' },
+        { id: 'var-2' },
+      ]);
+      prismaMocks.medicationStockDelivery.create.mockResolvedValue({
+        id: 'delivery-1',
+        vials: new Array(15).fill({ id: 'vial-1' }),
       });
 
       await expect(
-        service.deactivateVariant('med-1', 'var-1', clinician, audit)
-      ).resolves.toEqual({ id: 'var-1', isActive: false });
+        service.createStockDelivery('med-1', payload, clinician, audit)
+      ).resolves.toMatchObject({ id: 'delivery-1' });
 
+      const createArgs =
+        prismaMocks.medicationStockDelivery.create.mock.calls[0][0];
+      expect(createArgs.data.vials.create).toHaveLength(15);
+      expect(createArgs.data.vials.create[0]).toEqual({
+        variantId: 'var-1',
+        lotNumber: 'PH-123Q',
+        expiry: '04/2027',
+        expiresAt: new Date(Date.UTC(2027, 4, 0)),
+      });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          action: 'DEACTIVATE_MEDICATION_VARIANT',
-          resourceId: 'var-1',
+          action: 'CREATE_MEDICATION_STOCK_DELIVERY',
+          resourceId: 'delivery-1',
         }),
       });
     });
 
-    it('throws when variant missing', async () => {
-      prismaMocks.medicationVariant.findFirst.mockResolvedValue(null);
+    it('rejects an unknown active variant', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.medicationVariant.findMany.mockResolvedValue([
+        { id: 'var-1' },
+      ]);
+
       await expect(
-        service.deactivateVariant('med-1', 'missing', clinician, audit)
+        service.createStockDelivery('med-1', payload, clinician, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prismaMocks.medicationStockDelivery.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unparseable expiry', async () => {
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.medicationVariant.findMany.mockResolvedValue([
+        { id: 'var-1' },
+        { id: 'var-2' },
+      ]);
+
+      await expect(
+        service.createStockDelivery(
+          'med-1',
+          {
+            ...payload,
+            vials: [{ ...payload.vials[0], expiry: 'not-a-date' }],
+          },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prismaMocks.medicationStockDelivery.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateStockVial', () => {
+    it('marks a vial unavailable and audits it', async () => {
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue({
+        id: 'vial-1',
+        isAvailable: true,
+      });
+      prismaMocks.medicationStockVial.update.mockResolvedValue({
+        id: 'vial-1',
+        isAvailable: false,
+      });
+
+      await expect(
+        service.updateStockVial(
+          'med-1',
+          'vial-1',
+          { isAvailable: false },
+          clinician,
+          audit
+        )
+      ).resolves.toEqual({ id: 'vial-1', isAvailable: false });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'UPDATE_MEDICATION_STOCK_VIAL',
+          resourceId: 'vial-1',
+        }),
+      });
+    });
+
+    it('refuses to make an administered vial available again', async () => {
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue({
+        id: 'vial-1',
+        isAvailable: false,
+        administeredAt: new Date('2026-01-01T10:00:00.000Z'),
+      });
+
+      await expect(
+        service.updateStockVial(
+          'med-1',
+          'vial-1',
+          { isAvailable: true },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.medicationStockVial.update).not.toHaveBeenCalled();
+    });
+
+    it('throws when the vial is missing', async () => {
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue(null);
+      await expect(
+        service.updateStockVial(
+          'med-1',
+          'missing',
+          { isAvailable: false },
+          clinician,
+          audit
+        )
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });

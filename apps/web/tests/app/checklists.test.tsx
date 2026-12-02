@@ -545,17 +545,20 @@ describe('checklist pages', () => {
       expect(await screen.findByText('offline')).toBeInTheDocument();
     });
 
-    it('records medication administration for active runs with variants', async () => {
+    it('records medication administration for active runs with available vials', async () => {
       let administered = false;
       const selection = {
         id: 'sel-1',
+        vialId: 'vial-1',
         variantId: 'var-1',
-        quantity: 1,
+        deliveryId: 'delivery-1',
+        label: '5 mL vial',
+        packSize: '5mL',
         lotNumber: 'LOT-1',
         expiry: '2027-06-30',
+        expiresAt: '2027-06-30T00:00:00.000Z',
         administeredAt: '2026-01-02T10:00:00.000Z',
         administeredBy: 'user-1',
-        variant: { id: 'var-1', label: '5 mL vial', packSize: '5mL' },
       };
       mockedApiRequest.mockImplementation(
         async (path: string, options?: { method?: string }) => {
@@ -573,23 +576,30 @@ describe('checklist pages', () => {
                   unit: 'mg',
                 },
               },
-              variantSelections: administered ? [selection] : [],
+              vialSelections: administered ? [selection] : [],
             };
           if (path === '/medications/med-1' && !options?.method)
             return {
               id: 'med-1',
-              variants: [
-                {
-                  id: 'var-1',
-                  medicationId: 'med-1',
-                  label: '5 mL vial',
-                  packSize: '5mL',
-                  lotNumber: 'LOT-1',
-                  expiry: '2027-06-30',
-                  stockCount: administered ? 2 : 3,
-                  isActive: true,
-                },
-              ],
+              availableVials: administered
+                ? []
+                : [
+                    {
+                      id: 'vial-1',
+                      deliveryId: 'delivery-1',
+                      variantId: 'var-1',
+                      lotNumber: 'LOT-1',
+                      expiry: '2027-06-30',
+                      expiresAt: '2027-06-30T00:00:00.000Z',
+                      isAvailable: true,
+                      variant: {
+                        id: 'var-1',
+                        label: '5 mL vial',
+                        packSize: '5mL',
+                      },
+                      delivery: { id: 'delivery-1', receivedAt: '2026-01-01' },
+                    },
+                  ],
             };
           if (
             path === '/checklists/checklist-1/administer' &&
@@ -607,8 +617,7 @@ describe('checklist pages', () => {
       expect(
         await screen.findByText(/Medication Administration/i)
       ).toBeInTheDocument();
-      const qtyInput = await screen.findByLabelText(/Packs to administer/i);
-      fireEvent.change(qtyInput, { target: { value: '1' } });
+      fireEvent.click(await screen.findByLabelText(/Select vial vial-1/i));
       fireEvent.click(
         screen.getByRole('button', { name: /record administration/i })
       );
@@ -618,7 +627,7 @@ describe('checklist pages', () => {
           '/checklists/checklist-1/administer',
           {
             method: 'POST',
-            body: { selections: [{ variantId: 'var-1', quantity: 1 }] },
+            body: { selections: [{ vialId: 'vial-1' }] },
           }
         )
       );

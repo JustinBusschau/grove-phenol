@@ -21,16 +21,41 @@ export interface MedicationVariant {
   medicationId: string;
   label: string;
   packSize: string;
+  isActive: boolean;
+}
+
+export interface MedicationStockVial {
+  id: string;
+  deliveryId: string;
+  variantId: string;
   lotNumber: string;
   expiry: string;
-  stockCount: number;
-  isActive: boolean;
+  expiresAt: string;
+  isAvailable: boolean;
+  administeredAt?: string | null;
+  administeredBy?: string | null;
+  variant?: Pick<MedicationVariant, 'id' | 'label' | 'packSize'>;
+  delivery?: {
+    id: string;
+    receivedAt: string;
+    supplierReference?: string | null;
+  };
+}
+
+export interface MedicationStockDelivery {
+  id: string;
+  medicationId: string;
+  receivedAt: string;
+  supplierReference?: string | null;
+  vials: MedicationStockVial[];
 }
 
 export interface Medication extends MedicationOption {
   description?: string | null;
   isActive: boolean;
   variants?: MedicationVariant[];
+  stockDeliveries?: MedicationStockDelivery[];
+  availableVials?: MedicationStockVial[];
   _count?: { processTemplates: number };
 }
 
@@ -73,19 +98,18 @@ export interface ChecklistAuditEvent {
   };
 }
 
-export interface ChecklistRunVariantSelection {
+export interface ChecklistRunVialSelection {
   id: string;
+  vialId: string;
   variantId: string;
-  quantity: number;
+  deliveryId: string;
+  label: string;
+  packSize: string;
   lotNumber: string;
   expiry: string;
+  expiresAt: string;
   administeredAt: string;
   administeredBy: string;
-  variant?: {
-    id: string;
-    label: string;
-    packSize: string;
-  };
 }
 
 export interface ChecklistRun {
@@ -103,7 +127,7 @@ export interface ChecklistRun {
   };
   steps?: ChecklistRunStep[];
   auditEvents?: ChecklistAuditEvent[];
-  variantSelections?: ChecklistRunVariantSelection[];
+  vialSelections?: ChecklistRunVialSelection[];
 }
 
 export const OPAQUE_PATIENT_REFERENCE = /^PT-[A-Z0-9-]{6,29}$/;

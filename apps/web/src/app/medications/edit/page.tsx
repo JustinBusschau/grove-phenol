@@ -21,10 +21,30 @@ interface MedicationVariant {
   id: string;
   label: string;
   packSize: string;
+  isActive: boolean;
+}
+
+interface MedicationStockVial {
+  id: string;
+  deliveryId: string;
+  variantId: string;
   lotNumber: string;
   expiry: string;
-  stockCount: number;
-  isActive: boolean;
+  isAvailable: boolean;
+  administeredAt?: string | null;
+  variant?: { id: string; label: string; packSize: string };
+  delivery?: {
+    id: string;
+    receivedAt: string;
+    supplierReference?: string | null;
+  };
+}
+
+interface MedicationStockDelivery {
+  id: string;
+  receivedAt: string;
+  supplierReference?: string | null;
+  vials: MedicationStockVial[];
 }
 
 interface Medication {
@@ -35,14 +55,18 @@ interface Medication {
   unit: string;
   isActive: boolean;
   variants?: MedicationVariant[];
+  stockDeliveries?: MedicationStockDelivery[];
+  availableVials?: MedicationStockVial[];
 }
 
-const emptyVariant = {
-  label: '',
-  packSize: '',
+const emptyVariant = { label: '', packSize: '' };
+const emptyDelivery = {
+  receivedAt: '',
+  supplierReference: '',
+  variantId: '',
   lotNumber: '',
   expiry: '',
-  stockCount: '0',
+  quantity: '1',
 };
 
 function EditMedication() {
@@ -53,12 +77,18 @@ function EditMedication() {
   const [concentration, setConcentration] = useState('');
   const [unit, setUnit] = useState('');
   const [variants, setVariants] = useState<MedicationVariant[]>([]);
+  const [deliveries, setDeliveries] = useState<MedicationStockDelivery[]>([]);
+  const [availableVials, setAvailableVials] = useState<MedicationStockVial[]>(
+    []
+  );
   const [newVariant, setNewVariant] = useState(emptyVariant);
+  const [newDelivery, setNewDelivery] = useState(emptyDelivery);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [variantError, setVariantError] = useState('');
+  const [stockError, setStockError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { push } = useRouter();
   const user = getUser();
@@ -76,6 +106,12 @@ function EditMedication() {
       setConcentration(data.concentration);
       setUnit(data.unit);
       setVariants(data.variants ?? []);
+      setDeliveries(data.stockDeliveries ?? []);
+      setAvailableVials(data.availableVials ?? []);
+      setNewDelivery((current) => ({
+        ...current,
+        variantId: current.variantId || (data.variants ?? [])[0]?.id || '',
+      }));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
@@ -145,18 +181,8 @@ function EditMedication() {
     event.preventDefault();
     setVariantError('');
     if (!medicationId) return;
-    const stockCount = Number(newVariant.stockCount);
-    if (
-      !newVariant.label.trim() ||
-      !newVariant.packSize.trim() ||
-      !newVariant.lotNumber.trim() ||
-      !newVariant.expiry.trim() ||
-      !Number.isInteger(stockCount) ||
-      stockCount < 0
-    ) {
-      setVariantError(
-        'All variant fields are required and stock must be a non-negative integer.'
-      );
+    if (!newVariant.label.trim() || !newVariant.packSize.trim()) {
+      setVariantError('Label and pack size are required.');
       return;
     }
     try {
@@ -167,9 +193,6 @@ function EditMedication() {
           body: {
             label: newVariant.label.trim(),
             packSize: newVariant.packSize.trim(),
-            lotNumber: newVariant.lotNumber.trim(),
-            expiry: newVariant.expiry.trim(),
-            stockCount,
           },
         }
       );
@@ -182,35 +205,6 @@ function EditMedication() {
       }
       setVariantError(
         error instanceof Error ? error.message : 'Unable to add variant'
-      );
-    }
-  };
-
-  const handleVariantSave = async (variant: MedicationVariant) => {
-    if (!medicationId) return;
-    setVariantError('');
-    try {
-      await apiRequest(
-        `/medications/${encodeURIComponent(medicationId)}/variants/${encodeURIComponent(variant.id)}`,
-        {
-          method: 'PUT',
-          body: {
-            label: variant.label,
-            packSize: variant.packSize,
-            lotNumber: variant.lotNumber,
-            expiry: variant.expiry,
-            stockCount: variant.stockCount,
-          },
-        }
-      );
-      await fetchMedication();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        push(SESSION_EXPIRED_PATH);
-        return;
-      }
-      setVariantError(
-        error instanceof Error ? error.message : 'Unable to update variant'
       );
     }
   };
@@ -235,14 +229,84 @@ function EditMedication() {
     }
   };
 
-  const updateVariantField = (
-    id: string,
-    field: keyof MedicationVariant,
-    value: string | number
+  const handleAddDelivery = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStockError('');
+    if (!medicationId) return;
+    const quantity = Number(newDelivery.quantity);
+    if (
+      !newDelivery.receivedAt ||
+      !newDelivery.variantId ||
+      !newDelivery.lotNumber.trim() ||
+      !newDelivery.expiry.trim() ||
+      !Number.isInteger(quantity) ||
+      quantity < 1
+    ) {
+      setStockError(
+        'Received date, variant, lot, expiry and a positive whole quantity are required.'
+      );
+      return;
+    }
+    try {
+      await apiRequest(
+        `/medications/${encodeURIComponent(medicationId)}/stock-deliveries`,
+        {
+          method: 'POST',
+          body: {
+            receivedAt: newDelivery.receivedAt,
+            supplierReference:
+              newDelivery.supplierReference.trim() || undefined,
+            vials: [
+              {
+                variantId: newDelivery.variantId,
+                lotNumber: newDelivery.lotNumber.trim(),
+                expiry: newDelivery.expiry.trim(),
+                quantity,
+              },
+            ],
+          },
+        }
+      );
+      setNewDelivery((current) => ({
+        ...emptyDelivery,
+        receivedAt: current.receivedAt,
+        variantId: current.variantId,
+      }));
+      await fetchMedication();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setStockError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to record stock delivery'
+      );
+    }
+  };
+
+  const handleVialAvailability = async (
+    vialId: string,
+    isAvailable: boolean
   ) => {
-    setVariants((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, [field]: value } : v))
-    );
+    if (!medicationId) return;
+    setStockError('');
+    try {
+      await apiRequest(
+        `/medications/${encodeURIComponent(medicationId)}/stock-vials/${encodeURIComponent(vialId)}`,
+        { method: 'PUT', body: { isAvailable } }
+      );
+      await fetchMedication();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setStockError(
+        error instanceof Error ? error.message : 'Unable to update stock vial'
+      );
+    }
   };
 
   return (
@@ -252,7 +316,8 @@ function EditMedication() {
           <div>
             <h1 className="card-title">Edit medication</h1>
             <p className="text-muted">
-              Update medication details and manage pack-size variants/stock.
+              Update medication details, pack-size variants, and physical stock
+              deliveries.
             </p>
           </div>
           <Link href="/medications" className="btn btn-secondary">
@@ -335,87 +400,30 @@ function EditMedication() {
       </div>
 
       {!loading && !loadError && (
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">Pack variants & stock</h2>
-          </div>
-          {variantError && (
-            <div className="alert alert-error">{variantError}</div>
-          )}
-          {variants.length === 0 ? (
-            <p className="text-muted">No active variants.</p>
-          ) : (
-            <ul className="checklist-list">
-              {variants.map((variant) => (
-                <li
-                  key={variant.id}
-                  className="checklist-item"
-                  style={{ flexDirection: 'column', alignItems: 'stretch' }}
-                >
-                  <div className="d-flex gap-2" style={{ flexWrap: 'wrap' }}>
-                    <input
-                      className="form-control"
-                      aria-label={`Label for ${variant.id}`}
-                      value={variant.label}
-                      onChange={(e) =>
-                        updateVariantField(variant.id, 'label', e.target.value)
-                      }
-                    />
-                    <input
-                      className="form-control"
-                      aria-label={`Pack size for ${variant.id}`}
-                      value={variant.packSize}
-                      onChange={(e) =>
-                        updateVariantField(
-                          variant.id,
-                          'packSize',
-                          e.target.value
-                        )
-                      }
-                    />
-                    <input
-                      className="form-control"
-                      aria-label={`Lot number for ${variant.id}`}
-                      value={variant.lotNumber}
-                      onChange={(e) =>
-                        updateVariantField(
-                          variant.id,
-                          'lotNumber',
-                          e.target.value
-                        )
-                      }
-                    />
-                    <input
-                      className="form-control"
-                      aria-label={`Expiry for ${variant.id}`}
-                      value={variant.expiry}
-                      onChange={(e) =>
-                        updateVariantField(variant.id, 'expiry', e.target.value)
-                      }
-                    />
-                    <input
-                      className="form-control"
-                      aria-label={`Stock count for ${variant.id}`}
-                      type="number"
-                      min={0}
-                      value={variant.stockCount}
-                      onChange={(e) =>
-                        updateVariantField(
-                          variant.id,
-                          'stockCount',
-                          Number(e.target.value)
-                        )
-                      }
-                    />
-                  </div>
-                  <div className="d-flex gap-2 mt-2">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleVariantSave(variant)}
-                    >
-                      Save variant
-                    </button>
+        <>
+          <div className="card mb-4">
+            <div className="card-header">
+              <h2 className="card-title">Pack-size variants</h2>
+            </div>
+            <p className="text-muted">
+              Variants define pack sizes only. Lot, expiry and stock are
+              recorded on deliveries below.
+            </p>
+            {variantError && (
+              <div className="alert alert-error">{variantError}</div>
+            )}
+            {variants.length === 0 ? (
+              <p className="text-muted">No active variants.</p>
+            ) : (
+              <ul className="checklist-list">
+                {variants.map((variant) => (
+                  <li key={variant.id} className="checklist-item">
+                    <div>
+                      <strong>{variant.label}</strong>
+                      <div className="text-muted">
+                        Pack size: {variant.packSize}
+                      </div>
+                    </div>
                     {isAdmin && (
                       <button
                         type="button"
@@ -425,64 +433,202 @@ function EditMedication() {
                         Deactivate
                       </button>
                     )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+                  </li>
+                ))}
+              </ul>
+            )}
 
-          <hr />
-          <h3>Add variant</h3>
-          <form onSubmit={handleAddVariant}>
-            <div className="d-flex gap-2" style={{ flexWrap: 'wrap' }}>
-              <input
-                className="form-control"
-                placeholder="Label (e.g. 5 mL vial)"
-                value={newVariant.label}
-                onChange={(e) =>
-                  setNewVariant({ ...newVariant, label: e.target.value })
-                }
-              />
-              <input
-                className="form-control"
-                placeholder="Pack size (e.g. 5mL)"
-                value={newVariant.packSize}
-                onChange={(e) =>
-                  setNewVariant({ ...newVariant, packSize: e.target.value })
-                }
-              />
-              <input
-                className="form-control"
-                placeholder="Lot number"
-                value={newVariant.lotNumber}
-                onChange={(e) =>
-                  setNewVariant({ ...newVariant, lotNumber: e.target.value })
-                }
-              />
-              <input
-                className="form-control"
-                placeholder="Expiry (e.g. 2027-06-30)"
-                value={newVariant.expiry}
-                onChange={(e) =>
-                  setNewVariant({ ...newVariant, expiry: e.target.value })
-                }
-              />
-              <input
-                className="form-control"
-                placeholder="Stock count"
-                type="number"
-                min={0}
-                value={newVariant.stockCount}
-                onChange={(e) =>
-                  setNewVariant({ ...newVariant, stockCount: e.target.value })
-                }
-              />
+            <hr />
+            <h3>Add variant</h3>
+            <form onSubmit={handleAddVariant}>
+              <div className="d-flex gap-2" style={{ flexWrap: 'wrap' }}>
+                <input
+                  className="form-control"
+                  placeholder="Label (e.g. 10 mL vial)"
+                  value={newVariant.label}
+                  onChange={(e) =>
+                    setNewVariant({ ...newVariant, label: e.target.value })
+                  }
+                />
+                <input
+                  className="form-control"
+                  placeholder="Pack size (e.g. 10mL)"
+                  value={newVariant.packSize}
+                  onChange={(e) =>
+                    setNewVariant({ ...newVariant, packSize: e.target.value })
+                  }
+                />
+              </div>
+              <button type="submit" className="btn btn-primary mt-2">
+                Add variant
+              </button>
+            </form>
+          </div>
+
+          <div className="card mb-4">
+            <div className="card-header">
+              <h2 className="card-title">Record stock delivery</h2>
             </div>
-            <button type="submit" className="btn btn-primary mt-2">
-              Add variant
-            </button>
-          </form>
-        </div>
+            <p className="text-muted">
+              Record physical vials as received. Each quantity creates
+              individual vial records with lot and expiry.
+            </p>
+            {stockError && (
+              <div className="alert alert-error">{stockError}</div>
+            )}
+            <form onSubmit={handleAddDelivery}>
+              <div className="d-flex gap-2" style={{ flexWrap: 'wrap' }}>
+                <input
+                  className="form-control"
+                  type="date"
+                  aria-label="Delivery received date"
+                  value={newDelivery.receivedAt}
+                  onChange={(e) =>
+                    setNewDelivery({
+                      ...newDelivery,
+                      receivedAt: e.target.value,
+                    })
+                  }
+                />
+                <input
+                  className="form-control"
+                  placeholder="Supplier reference (optional)"
+                  aria-label="Supplier reference"
+                  value={newDelivery.supplierReference}
+                  onChange={(e) =>
+                    setNewDelivery({
+                      ...newDelivery,
+                      supplierReference: e.target.value,
+                    })
+                  }
+                />
+                <select
+                  className="form-control"
+                  aria-label="Delivery variant"
+                  value={newDelivery.variantId}
+                  onChange={(e) =>
+                    setNewDelivery({
+                      ...newDelivery,
+                      variantId: e.target.value,
+                    })
+                  }
+                >
+                  <option value="">Select variant</option>
+                  {variants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>
+                      {variant.label} ({variant.packSize})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="form-control"
+                  placeholder="Lot number"
+                  aria-label="Delivery lot number"
+                  value={newDelivery.lotNumber}
+                  onChange={(e) =>
+                    setNewDelivery({
+                      ...newDelivery,
+                      lotNumber: e.target.value,
+                    })
+                  }
+                />
+                <input
+                  className="form-control"
+                  placeholder="Expiry (MM/YYYY or YYYY-MM-DD)"
+                  aria-label="Delivery expiry"
+                  value={newDelivery.expiry}
+                  onChange={(e) =>
+                    setNewDelivery({ ...newDelivery, expiry: e.target.value })
+                  }
+                />
+                <input
+                  className="form-control"
+                  type="number"
+                  min={1}
+                  aria-label="Delivery quantity"
+                  value={newDelivery.quantity}
+                  onChange={(e) =>
+                    setNewDelivery({ ...newDelivery, quantity: e.target.value })
+                  }
+                />
+              </div>
+              <button type="submit" className="btn btn-primary mt-2">
+                Record delivery
+              </button>
+            </form>
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <h2 className="card-title">Available stock vials</h2>
+            </div>
+            {availableVials.length === 0 ? (
+              <p className="text-muted">No available vials in stock.</p>
+            ) : (
+              <ul className="checklist-list">
+                {availableVials.map((vial) => (
+                  <li key={vial.id} className="checklist-item">
+                    <div>
+                      <strong>
+                        {vial.variant?.label ?? vial.variantId} (
+                        {vial.variant?.packSize ?? 'unknown size'})
+                      </strong>
+                      <div className="text-muted">
+                        Lot {vial.lotNumber} | Expiry {vial.expiry}
+                        {vial.delivery?.receivedAt
+                          ? ` | Received ${new Date(
+                              vial.delivery.receivedAt
+                            ).toLocaleDateString()}`
+                          : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleVialAvailability(vial.id, false)}
+                    >
+                      Mark unavailable
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {deliveries.length > 0 && (
+              <>
+                <hr />
+                <h3>Deliveries</h3>
+                <ul className="checklist-list">
+                  {deliveries.map((delivery) => (
+                    <li key={delivery.id} className="checklist-item">
+                      <div>
+                        <strong>
+                          Received{' '}
+                          {new Date(delivery.receivedAt).toLocaleDateString()}
+                        </strong>
+                        <div className="text-muted">
+                          {delivery.supplierReference
+                            ? `Supplier ref: ${delivery.supplierReference} | `
+                            : ''}
+                          {delivery.vials.length} vial
+                          {delivery.vials.length === 1 ? '' : 's'}
+                        </div>
+                        <div className="text-muted">
+                          {delivery.vials
+                            .map(
+                              (vial) =>
+                                `${vial.variant?.packSize ?? 'vial'} ${vial.lotNumber} ${vial.expiry}${vial.isAvailable ? '' : ' (unavailable)'}`
+                            )
+                            .join('; ')}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

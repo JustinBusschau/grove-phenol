@@ -39,7 +39,7 @@ describe('Checklist action DTOs', () => {
 
   it('accepts valid administer selections', async () => {
     const dto = plainToInstance(AdministerChecklistDto, {
-      selections: [{ variantId: 'variant-1', quantity: 2 }],
+      selections: [{ vialId: 'vial-1' }, { vialId: 'vial-2' }],
     });
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
@@ -50,16 +50,16 @@ describe('Checklist action DTOs', () => {
     );
     expect(empty.map((e) => e.property)).toContain('selections');
 
-    const badQuantity = await validate(
+    const blankId = await validate(
       plainToInstance(AdministerChecklistDto, {
-        selections: [{ variantId: 'variant-1', quantity: 0 }],
+        selections: [{ vialId: '   ' }],
       })
     );
-    expect(badQuantity.length).toBeGreaterThan(0);
+    expect(blankId.length).toBeGreaterThan(0);
 
     const badId = await validate(
       plainToInstance(AdministerChecklistDto, {
-        selections: [{ variantId: 123, quantity: 1 }],
+        selections: [{ vialId: 123 }],
       })
     );
     expect(badId.length).toBeGreaterThan(0);

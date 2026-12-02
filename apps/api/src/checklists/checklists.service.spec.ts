@@ -32,11 +32,11 @@ interface PrismaMocks {
     findUniqueOrThrow: jest.Mock;
     updateMany: jest.Mock;
   };
-  medicationVariant: {
+  medicationStockVial: {
     findFirst: jest.Mock;
-    update: jest.Mock;
+    updateMany: jest.Mock;
   };
-  checklistRunVariantSelection: {
+  checklistRunVialSelection: {
     create: jest.Mock;
   };
   auditEvent: {
@@ -86,11 +86,11 @@ describe('ChecklistsService', () => {
         findUniqueOrThrow: jest.fn(),
         updateMany: jest.fn(),
       },
-      medicationVariant: {
+      medicationStockVial: {
         findFirst: jest.fn(),
-        update: jest.fn(),
+        updateMany: jest.fn(),
       },
-      checklistRunVariantSelection: {
+      checklistRunVialSelection: {
         create: jest.fn(),
       },
       auditEvent: {
@@ -700,7 +700,7 @@ describe('ChecklistsService', () => {
 
   describe('administerChecklist', () => {
     const administerData = {
-      selections: [{ variantId: 'variant-1', quantity: 1 }],
+      selections: [{ vialId: 'vial-1' }],
     };
 
     const activeRunWithMedication = {
@@ -713,22 +713,27 @@ describe('ChecklistsService', () => {
       },
     };
 
-    it('records administration, decrements stock, snapshots lot/expiry and audits', async () => {
+    it('records administration, marks vial unavailable, snapshots lot/expiry and audits', async () => {
       prismaMocks.checklistRun.findUnique.mockResolvedValue(
         activeRunWithMedication
       );
-      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
-        id: 'variant-1',
-        label: '5 mL vial',
-        stockCount: 5,
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue({
+        id: 'vial-1',
+        variantId: 'variant-1',
+        deliveryId: 'delivery-1',
         lotNumber: 'LOT-1',
         expiry: '2027-06-30',
+        expiresAt: new Date('2027-06-30T00:00:00.000Z'),
+        variant: { id: 'variant-1', label: '5 mL vial', packSize: '5mL' },
+        delivery: { id: 'delivery-1' },
       });
-      prismaMocks.medicationVariant.update.mockResolvedValue({});
-      prismaMocks.checklistRunVariantSelection.create.mockResolvedValue({});
+      prismaMocks.medicationStockVial.updateMany.mockResolvedValue({
+        count: 1,
+      });
+      prismaMocks.checklistRunVialSelection.create.mockResolvedValue({});
       prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
         id: 'checklist-1',
-        variantSelections: [],
+        vialSelections: [],
       });
 
       await expect(
@@ -738,24 +743,32 @@ describe('ChecklistsService', () => {
           clinician,
           audit
         )
-      ).resolves.toEqual({ id: 'checklist-1', variantSelections: [] });
+      ).resolves.toEqual({ id: 'checklist-1', vialSelections: [] });
 
-      expect(prismaMocks.medicationVariant.update).toHaveBeenCalledWith({
-        where: { id: 'variant-1' },
-        data: { stockCount: { decrement: 1 } },
-      });
-      expect(
-        prismaMocks.checklistRunVariantSelection.create
-      ).toHaveBeenCalledWith({
+      expect(prismaMocks.medicationStockVial.updateMany).toHaveBeenCalledWith({
+        where: { id: 'vial-1', isAvailable: true },
         data: {
-          runId: 'checklist-1',
-          variantId: 'variant-1',
-          quantity: 1,
-          lotNumber: 'LOT-1',
-          expiry: '2027-06-30',
+          isAvailable: false,
+          administeredAt: expect.any(Date),
           administeredBy: clinician.id,
         },
       });
+      expect(prismaMocks.checklistRunVialSelection.create).toHaveBeenCalledWith(
+        {
+          data: {
+            runId: 'checklist-1',
+            vialId: 'vial-1',
+            variantId: 'variant-1',
+            deliveryId: 'delivery-1',
+            label: '5 mL vial',
+            packSize: '5mL',
+            lotNumber: 'LOT-1',
+            expiry: '2027-06-30',
+            expiresAt: new Date('2027-06-30T00:00:00.000Z'),
+            administeredBy: clinician.id,
+          },
+        }
+      );
       expectAuditEvent({
         userId: clinician.id,
         action: 'ADMINISTER_CHECKLIST_RUN',
@@ -764,21 +777,47 @@ describe('ChecklistsService', () => {
         checklistRunId: 'checklist-1',
         newValues: {
           medicationId: 'med-1',
-          selections: [{ variantId: 'variant-1', quantity: 1 }],
+          vialIds: ['vial-1'],
         },
       });
     });
 
-    it('blocks insufficient stock', async () => {
+    it('rejects unavailable or missing vials', async () => {
       prismaMocks.checklistRun.findUnique.mockResolvedValue(
         activeRunWithMedication
       );
-      prismaMocks.medicationVariant.findFirst.mockResolvedValue({
-        id: 'variant-1',
-        label: '5 mL vial',
-        stockCount: 0,
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.administerChecklist(
+          'checklist-1',
+          administerData,
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prismaMocks.medicationStockVial.updateMany).not.toHaveBeenCalled();
+      expect(
+        prismaMocks.checklistRunVialSelection.create
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rejects a vial claimed by another transaction', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue(
+        activeRunWithMedication
+      );
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue({
+        id: 'vial-1',
+        variantId: 'variant-1',
+        deliveryId: 'delivery-1',
         lotNumber: 'LOT-1',
         expiry: '2027-06-30',
+        expiresAt: new Date('2027-06-30T00:00:00.000Z'),
+        variant: { id: 'variant-1', label: '5 mL vial', packSize: '5mL' },
+        delivery: { id: 'delivery-1' },
+      });
+      prismaMocks.medicationStockVial.updateMany.mockResolvedValue({
+        count: 0,
       });
 
       await expect(
@@ -789,27 +828,26 @@ describe('ChecklistsService', () => {
           audit
         )
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(prismaMocks.medicationVariant.update).not.toHaveBeenCalled();
       expect(
-        prismaMocks.checklistRunVariantSelection.create
+        prismaMocks.checklistRunVialSelection.create
       ).not.toHaveBeenCalled();
       expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
 
-    it('rejects variant not found for medication', async () => {
+    it('rejects duplicate vial selections in the same request', async () => {
       prismaMocks.checklistRun.findUnique.mockResolvedValue(
         activeRunWithMedication
       );
-      prismaMocks.medicationVariant.findFirst.mockResolvedValue(null);
 
       await expect(
         service.administerChecklist(
           'checklist-1',
-          administerData,
+          { selections: [{ vialId: 'vial-1' }, { vialId: 'vial-1' }] },
           clinician,
           audit
         )
-      ).rejects.toBeInstanceOf(NotFoundException);
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prismaMocks.medicationStockVial.findFirst).not.toHaveBeenCalled();
     });
 
     it('rejects inactive run', async () => {

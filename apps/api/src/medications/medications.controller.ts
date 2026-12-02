@@ -19,10 +19,13 @@ import {
   ApiAuthenticatedRoute,
   ApiInvalidRequest,
   ApiMissingResource,
+  ApiStateConflict,
 } from '../common/swagger/api-errors';
 import { CreateMedicationDto } from './dto/create-medication.dto';
+import { CreateMedicationStockDeliveryDto } from './dto/create-medication-stock-delivery.dto';
 import { CreateMedicationVariantDto } from './dto/create-medication-variant.dto';
 import { UpdateMedicationDto } from './dto/update-medication.dto';
+import { UpdateMedicationStockVialDto } from './dto/update-medication-stock-vial.dto';
 import { UpdateMedicationVariantDto } from './dto/update-medication-variant.dto';
 import { MedicationsService } from './medications.service';
 
@@ -44,7 +47,9 @@ export class MedicationsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get medication by ID' })
+  @ApiOperation({
+    summary: 'Get medication with variants, deliveries and available vials',
+  })
   @ApiAuthenticatedRoute()
   @ApiResponse({ status: 200, description: 'Medication found' })
   @ApiMissingResource('Medication not found')
@@ -101,7 +106,7 @@ export class MedicationsController {
 
   @Post(':id/variants')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Create a medication variant (pack size/stock)' })
+  @ApiOperation({ summary: 'Create a medication pack-size variant' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid variant payload')
   @ApiMissingResource('Medication not found')
@@ -122,7 +127,7 @@ export class MedicationsController {
 
   @Put(':id/variants/:variantId')
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Update a medication variant' })
+  @ApiOperation({ summary: 'Update a medication pack-size variant' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid variant update payload')
   @ApiMissingResource('Medication or variant not found')
@@ -145,9 +150,10 @@ export class MedicationsController {
 
   @Delete(':id/variants/:variantId')
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Deactivate a medication variant' })
+  @ApiOperation({ summary: 'Deactivate a medication pack-size variant' })
   @ApiAuthenticatedRoute()
   @ApiMissingResource('Medication or variant not found')
+  @ApiStateConflict('Variant still has available stock vials')
   @ApiResponse({ status: 200, description: 'Variant deactivated successfully' })
   async deactivateVariant(
     @Param('id') medicationId: string,
@@ -158,6 +164,57 @@ export class MedicationsController {
     return this.medicationsService.deactivateVariant(
       medicationId,
       variantId,
+      req.user,
+      audit
+    );
+  }
+
+  @Post(':id/stock-deliveries')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({
+    summary: 'Record a replenishment delivery of individual stock vials',
+  })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid stock delivery payload')
+  @ApiMissingResource('Medication or active variant not found')
+  @ApiResponse({
+    status: 201,
+    description: 'Stock delivery recorded successfully',
+  })
+  async createStockDelivery(
+    @Param('id') medicationId: string,
+    @Body() data: CreateMedicationStockDeliveryDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.createStockDelivery(
+      medicationId,
+      data,
+      req.user,
+      audit
+    );
+  }
+
+  @Put(':id/stock-vials/:vialId')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({
+    summary: 'Mark a stock vial available or unavailable',
+  })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid stock vial update payload')
+  @ApiMissingResource('Medication or stock vial not found')
+  @ApiResponse({ status: 200, description: 'Stock vial updated successfully' })
+  async updateStockVial(
+    @Param('id') medicationId: string,
+    @Param('vialId') vialId: string,
+    @Body() data: UpdateMedicationStockVialDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.medicationsService.updateStockVial(
+      medicationId,
+      vialId,
+      data,
       req.user,
       audit
     );

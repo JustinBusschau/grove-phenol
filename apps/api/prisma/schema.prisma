@@ -11,15 +11,15 @@ datasource db {
 }
 
 model User {
-  id           String        @id @default(cuid())
-  email        String        @unique
-  firstName    String
-  lastName     String
-  password     String
-  role         Role          @relation(fields: [roleId], references: [id])
-  roleId       String
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id        String   @id @default(cuid())
+  email     String   @unique
+  firstName String
+  lastName  String
+  password  String
+  role      Role     @relation(fields: [roleId], references: [id])
+  roleId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
   checklistRuns ChecklistRun[]
@@ -46,12 +46,12 @@ model Role {
 // "JustinB". It is captured only to make patient selection usable at home.
 // Never add DOB, NHS number, hospital number, MRN or free-text patient notes.
 model Patient {
-  id           String       @id @default(cuid())
-  reference    String       @unique
+  id           String        @id @default(cuid())
+  reference    String        @unique
   displayLabel String
   status       PatientStatus @default(ACTIVE)
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   // Relations
   checklistRuns ChecklistRun[]
@@ -72,42 +72,85 @@ model Medication {
   // Relations
   processTemplates ProcessTemplate[]
   variants         MedicationVariant[]
+  stockDeliveries  MedicationStockDelivery[]
 
   @@map("medications")
 }
 
+// A pack-size presentation of a medication, e.g. "10 mL vial". Lot numbers,
+// expiry dates and physical stock live on MedicationStockVial, not here,
+// because each delivery can contain several lots of the same pack size.
 model MedicationVariant {
-  id         String   @id @default(cuid())
+  id           String   @id @default(cuid())
   medicationId String
-  label      String
-  packSize   String
-  lotNumber  String
-  expiry     String
-  stockCount Int      @default(0)
-  isActive   Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  label        String
+  packSize     String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   // Relations
-  medication Medication                     @relation(fields: [medicationId], references: [id])
-  selections ChecklistRunVariantSelection[]
+  medication Medication            @relation(fields: [medicationId], references: [id])
+  vials      MedicationStockVial[]
 
+  @@unique([medicationId, packSize])
   @@map("medication_variants")
+}
+
+// One replenishment delivery. A single delivery can contain multiple pack
+// sizes, lots and expiry dates, matching what the supplier actually sends.
+model MedicationStockDelivery {
+  id                String   @id @default(cuid())
+  medicationId      String
+  receivedAt        DateTime
+  supplierReference String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  medication Medication            @relation(fields: [medicationId], references: [id])
+  vials      MedicationStockVial[]
+
+  @@map("medication_stock_deliveries")
+}
+
+// One physical vial in the store cupboard. Selecting a vial for a run marks
+// this exact record unavailable and creates an immutable run selection.
+model MedicationStockVial {
+  id             String    @id @default(cuid())
+  deliveryId     String
+  variantId      String
+  lotNumber      String
+  expiry         String
+  expiresAt      DateTime
+  isAvailable    Boolean   @default(true)
+  administeredAt DateTime?
+  administeredBy String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  delivery       MedicationStockDelivery    @relation(fields: [deliveryId], references: [id])
+  variant        MedicationVariant          @relation(fields: [variantId], references: [id])
+  administration ChecklistRunVialSelection?
+
+  @@index([variantId, isAvailable, expiresAt])
+  @@map("medication_stock_vials")
 }
 
 // A reusable process definition, e.g. "SCIg infusion" or "standard obs".
 model ProcessTemplate {
-  id           String  @id @default(cuid())
+  id           String   @id @default(cuid())
   name         String
   description  String?
-  version      Int     @default(1)
-  isActive     Boolean @default(true)
+  version      Int      @default(1)
+  isActive     Boolean  @default(true)
   medicationId String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   // Relations
-  medication Medication?            @relation(fields: [medicationId], references: [id])
+  medication Medication?           @relation(fields: [medicationId], references: [id])
   steps      ProcessStepTemplate[]
   runs       ChecklistRun[]
 
@@ -146,72 +189,78 @@ model ChecklistRun {
   updatedAt       DateTime        @updatedAt
 
   // Relations
-  patient           Patient                        @relation(fields: [patientId], references: [id])
-  template          ProcessTemplate                @relation(fields: [templateId], references: [id])
-  clinician         User                           @relation(fields: [clinicianId], references: [id])
-  steps             ChecklistRunStep[]
-  auditEvents       AuditEvent[]
-  variantSelections ChecklistRunVariantSelection[]
+  patient        Patient                     @relation(fields: [patientId], references: [id])
+  template       ProcessTemplate             @relation(fields: [templateId], references: [id])
+  clinician      User                        @relation(fields: [clinicianId], references: [id])
+  steps          ChecklistRunStep[]
+  auditEvents    AuditEvent[]
+  vialSelections ChecklistRunVialSelection[]
 
   @@map("checklist_runs")
 }
 
 model ChecklistRunStep {
-  id           String    @id @default(cuid())
-  runId        String
-  title        String
-  description  String?
-  order        Int
-  isCompleted  Boolean   @default(false)
-  completedAt  DateTime?
-  completedBy  String?
-  notes        String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id          String    @id @default(cuid())
+  runId       String
+  title       String
+  description String?
+  order       Int
+  isCompleted Boolean   @default(false)
+  completedAt DateTime?
+  completedBy String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   // Relations
-  run         ChecklistRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run         ChecklistRun @relation(fields: [runId], references: [id], onDelete: Cascade)
   auditEvents AuditEvent[]
 
   @@unique([runId, order])
   @@map("checklist_run_steps")
 }
 
-model ChecklistRunVariantSelection {
+// Immutable record of the exact vial(s) administered for a run. Lot, expiry,
+// pack size and source delivery are snapshotted at the point of administration.
+model ChecklistRunVialSelection {
   id             String   @id @default(cuid())
   runId          String
+  vialId         String   @unique
   variantId      String
-  quantity       Int
+  deliveryId     String
+  label          String
+  packSize       String
   lotNumber      String
   expiry         String
+  expiresAt      DateTime
   administeredAt DateTime @default(now())
   administeredBy String
   createdAt      DateTime @default(now())
 
   // Relations
-  run     ChecklistRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
-  variant MedicationVariant @relation(fields: [variantId], references: [id])
+  run  ChecklistRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  vial MedicationStockVial @relation(fields: [vialId], references: [id])
 
-  @@map("checklist_run_variant_selections")
+  @@map("checklist_run_vial_selections")
 }
 
 model AuditEvent {
-  id            String   @id @default(cuid())
-  userId        String
-  action        String
-  resourceType  String
-  resourceId    String
-  oldValues     Json?
-  newValues     Json?
-  ipAddress     String
-  userAgent     String
-  createdAt     DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String
+  action       String
+  resourceType String
+  resourceId   String
+  oldValues    Json?
+  newValues    Json?
+  ipAddress    String
+  userAgent    String
+  createdAt    DateTime @default(now())
 
   // Relations
-  user             User              @relation(fields: [userId], references: [id])
-  checklistRun     ChecklistRun?     @relation(fields: [checklistRunId], references: [id])
-  checklistRunStep ChecklistRunStep? @relation(fields: [checklistRunStepId], references: [id])
-  checklistRunId    String?
+  user               User              @relation(fields: [userId], references: [id])
+  checklistRun       ChecklistRun?     @relation(fields: [checklistRunId], references: [id])
+  checklistRunStep   ChecklistRunStep? @relation(fields: [checklistRunStepId], references: [id])
+  checklistRunId     String?
   checklistRunStepId String?
 
   @@map("audit_events")

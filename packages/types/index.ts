@@ -38,10 +38,31 @@ export interface MedicationVariant {
   medicationId: string;
   label: string;
   packSize: string;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MedicationStockDelivery {
+  id: string;
+  medicationId: string;
+  receivedAt: Date;
+  supplierReference?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  vials?: MedicationStockVial[];
+}
+
+export interface MedicationStockVial {
+  id: string;
+  deliveryId: string;
+  variantId: string;
   lotNumber: string;
   expiry: string;
-  stockCount: number;
-  isActive: boolean;
+  expiresAt: Date;
+  isAvailable: boolean;
+  administeredAt?: Date;
+  administeredBy?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +75,7 @@ export interface Medication {
   unit: string;
   isActive: boolean;
   variants?: MedicationVariant[];
+  stockDeliveries?: MedicationStockDelivery[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -82,16 +104,19 @@ export interface ProcessTemplate {
 
 export type ChecklistStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
-export interface ChecklistRunVariantSelection {
+export interface ChecklistRunVialSelection {
   id: string;
   runId: string;
+  vialId: string;
   variantId: string;
-  quantity: number;
+  deliveryId: string;
+  label: string;
+  packSize: string;
   lotNumber: string;
   expiry: string;
+  expiresAt: Date;
   administeredAt: Date;
   administeredBy: string;
-  variant?: MedicationVariant;
   createdAt: Date;
 }
 
@@ -108,7 +133,7 @@ export interface ChecklistRun {
   patient?: Patient;
   template?: ProcessTemplate;
   steps?: ChecklistRunStep[];
-  variantSelections?: ChecklistRunVariantSelection[];
+  vialSelections?: ChecklistRunVialSelection[];
   createdAt: Date;
   updatedAt: Date;
 }

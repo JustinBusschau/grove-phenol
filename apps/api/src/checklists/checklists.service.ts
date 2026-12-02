@@ -68,17 +68,8 @@ const runInclude = {
   steps: {
     orderBy: { order: 'asc' as const },
   },
-  variantSelections: {
-    include: {
-      variant: {
-        select: {
-          id: true,
-          label: true,
-          packSize: true,
-        },
-      },
-    },
-    orderBy: { createdAt: 'asc' as const },
+  vialSelections: {
+    orderBy: { administeredAt: 'asc' as const },
   },
 } satisfies Prisma.ChecklistRunInclude;
 
@@ -442,37 +433,57 @@ export class ChecklistsService {
         );
       }
 
-      for (const selection of data.selections) {
-        const variant = await tx.medicationVariant.findFirst({
+      const vialIds = data.selections.map((selection) => selection.vialId);
+      if (new Set(vialIds).size !== vialIds.length) {
+        throw new BadRequestException(
+          'Each stock vial can only be administered once'
+        );
+      }
+
+      for (const vialId of vialIds) {
+        const vial = await tx.medicationStockVial.findFirst({
           where: {
-            id: selection.variantId,
-            medicationId,
-            isActive: true,
+            id: vialId,
+            isAvailable: true,
+            delivery: { medicationId },
+            variant: { isActive: true },
+          },
+          include: {
+            variant: { select: { id: true, label: true, packSize: true } },
+            delivery: { select: { id: true } },
           },
         });
-        if (!variant) {
+        if (!vial) {
           throw new NotFoundException(
-            `Active medication variant ${selection.variantId} was not found for this medication`
-          );
-        }
-        if (variant.stockCount < selection.quantity) {
-          throw new ConflictException(
-            `Insufficient stock for variant ${variant.label}: ${variant.stockCount} available, ${selection.quantity} requested`
+            `Available medication stock vial ${vialId} was not found for this medication`
           );
         }
 
-        await tx.medicationVariant.update({
-          where: { id: variant.id },
-          data: { stockCount: { decrement: selection.quantity } },
+        const claimed = await tx.medicationStockVial.updateMany({
+          where: { id: vial.id, isAvailable: true },
+          data: {
+            isAvailable: false,
+            administeredAt: new Date(),
+            administeredBy: actor.id,
+          },
         });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            `Stock vial ${vialId} was no longer available`
+          );
+        }
 
-        await tx.checklistRunVariantSelection.create({
+        await tx.checklistRunVialSelection.create({
           data: {
             runId: id,
-            variantId: variant.id,
-            quantity: selection.quantity,
-            lotNumber: variant.lotNumber,
-            expiry: variant.expiry,
+            vialId: vial.id,
+            variantId: vial.variantId,
+            deliveryId: vial.deliveryId,
+            label: vial.variant.label,
+            packSize: vial.variant.packSize,
+            lotNumber: vial.lotNumber,
+            expiry: vial.expiry,
+            expiresAt: vial.expiresAt,
             administeredBy: actor.id,
           },
         });
@@ -488,7 +499,7 @@ export class ChecklistsService {
           checklistRunId: id,
           newValues: {
             medicationId,
-            selections: data.selections,
+            vialIds,
           },
         },
         audit

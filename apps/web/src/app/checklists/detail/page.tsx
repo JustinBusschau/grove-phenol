@@ -10,11 +10,17 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import { ChecklistRun, MedicationVariant } from '../../../lib/checklists';
+import { ChecklistRun, MedicationStockVial } from '../../../lib/checklists';
 
 function formatName(user?: { firstName: string; lastName: string }) {
   if (!user) return 'Unknown';
   return `${user.firstName} ${user.lastName}`.trim() || 'Unknown';
+}
+
+function describeVial(vial: MedicationStockVial) {
+  const label = vial.variant?.label ?? 'Stock vial';
+  const size = vial.variant?.packSize ?? 'unknown size';
+  return `${label} (${size}), lot ${vial.lotNumber}, expiry ${vial.expiry}, vial ${vial.id}`;
 }
 
 function ChecklistDetail() {
@@ -25,12 +31,10 @@ function ChecklistDetail() {
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
-  const [medicationVariants, setMedicationVariants] = useState<
-    MedicationVariant[]
-  >([]);
-  const [variantQuantities, setVariantQuantities] = useState<
-    Record<string, string>
-  >({});
+  const [availableVials, setAvailableVials] = useState<MedicationStockVial[]>(
+    []
+  );
+  const [selectedVialIds, setSelectedVialIds] = useState<string[]>([]);
   const [administering, setAdministering] = useState(false);
   const { push } = useRouter();
 
@@ -48,25 +52,22 @@ function ChecklistDetail() {
       if (medicationId) {
         try {
           const medication = await apiRequest<{
-            variants?: MedicationVariant[];
+            availableVials?: MedicationStockVial[];
           }>(`/medications/${encodeURIComponent(medicationId)}`);
-          const activeVariants = (medication.variants ?? []).filter(
-            (variant) => variant.isActive
+          const vials = (medication.availableVials ?? []).filter(
+            (vial) => vial.isAvailable
           );
-          setMedicationVariants(activeVariants);
-          setVariantQuantities((current) => {
-            const next: Record<string, string> = {};
-            for (const variant of activeVariants) {
-              next[variant.id] = current[variant.id] ?? '';
-            }
-            return next;
-          });
+          setAvailableVials(vials);
+          setSelectedVialIds((current) =>
+            current.filter((vialId) => vials.some((vial) => vial.id === vialId))
+          );
         } catch {
-          setMedicationVariants([]);
+          setAvailableVials([]);
+          setSelectedVialIds([]);
         }
       } else {
-        setMedicationVariants([]);
-        setVariantQuantities({});
+        setAvailableVials([]);
+        setSelectedVialIds([]);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -127,37 +128,9 @@ function ChecklistDetail() {
 
     setActionError('');
     setActionMessage('');
-
-    const selections = medicationVariants
-      .map((variant) => {
-        const raw = variantQuantities[variant.id] ?? '';
-        if (raw.trim() === '') return null;
-        const quantity = Number(raw);
-        return { variant, quantity };
-      })
-      .filter(
-        (value): value is { variant: MedicationVariant; quantity: number } =>
-          value !== null
-      );
-
-    if (selections.length === 0) {
-      setActionError('Select at least one variant quantity to administer.');
+    if (selectedVialIds.length === 0) {
+      setActionError('Select at least one available vial to administer.');
       return;
-    }
-
-    for (const { variant, quantity } of selections) {
-      if (!Number.isInteger(quantity) || quantity < 1) {
-        setActionError(
-          `Quantity for ${variant.label} must be a whole number of at least 1.`
-        );
-        return;
-      }
-      if (quantity > variant.stockCount) {
-        setActionError(
-          `Insufficient stock for ${variant.label}: ${variant.stockCount} available, ${quantity} requested.`
-        );
-        return;
-      }
     }
 
     setAdministering(true);
@@ -167,15 +140,12 @@ function ChecklistDetail() {
         {
           method: 'POST',
           body: {
-            selections: selections.map(({ variant, quantity }) => ({
-              variantId: variant.id,
-              quantity,
-            })),
+            selections: selectedVialIds.map((vialId) => ({ vialId })),
           },
         }
       );
       setActionMessage('Medication administration recorded.');
-      setVariantQuantities({});
+      setSelectedVialIds([]);
       await fetchChecklist();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -339,25 +309,20 @@ function ChecklistDetail() {
                 {checklist.template.medication.unit})
               </p>
 
-              {checklist.variantSelections &&
-                checklist.variantSelections.length > 0 && (
+              {checklist.vialSelections &&
+                checklist.vialSelections.length > 0 && (
                   <div className="mb-3">
                     <h4>Recorded administrations</h4>
                     <ul className="audit-list">
-                      {checklist.variantSelections.map((selection) => (
+                      {checklist.vialSelections.map((selection) => (
                         <li key={selection.id}>
                           <strong>
-                            {selection.variant?.label ?? selection.variantId}
-                          </strong>{' '}
-                          {selection.variant?.packSize
-                            ? `(${selection.variant.packSize})`
-                            : ''}
-                          {' — '}
-                          {selection.quantity} pack
-                          {selection.quantity === 1 ? '' : 's'}
+                            {selection.label} ({selection.packSize})
+                          </strong>
                           <div className="text-muted">
                             Lot {selection.lotNumber} | Expiry{' '}
-                            {selection.expiry} | Administered{' '}
+                            {selection.expiry} | Vial {selection.vialId} |
+                            Delivery {selection.deliveryId} | Administered{' '}
                             {new Date(
                               selection.administeredAt
                             ).toLocaleString()}
@@ -371,12 +336,14 @@ function ChecklistDetail() {
               {checklist.status === 'ACTIVE' ? (
                 <div>
                   <p className="text-muted">
-                    Select pack quantities from available stock. Stock is
-                    decremented when administration is recorded.
+                    Select the exact vial(s) for the required dose. Stock is
+                    shown shortest expiry first, then newest delivery; you can
+                    override the order. Each selected vial is marked unavailable
+                    and recorded on this run.
                   </p>
-                  {medicationVariants.length === 0 ? (
+                  {availableVials.length === 0 ? (
                     <p className="text-muted">
-                      No active variants are available for this medication.
+                      No available vials are in stock for this medication.
                     </p>
                   ) : (
                     <form
@@ -386,44 +353,42 @@ function ChecklistDetail() {
                       }}
                     >
                       <div className="step-list">
-                        {medicationVariants.map((variant) => (
-                          <div key={variant.id} className="step-item">
+                        {availableVials.map((vial) => (
+                          <div key={vial.id} className="step-item">
                             <div>
-                              <strong>{variant.label}</strong>
+                              <strong>{describeVial(vial)}</strong>
                               <p className="text-muted mb-0">
-                                Pack size: {variant.packSize} | Lot:{' '}
-                                {variant.lotNumber} | Expiry: {variant.expiry}
-                              </p>
-                              <p className="text-muted mb-0">
-                                In stock: {variant.stockCount} pack
-                                {variant.stockCount === 1 ? '' : 's'}
+                                {vial.delivery?.receivedAt
+                                  ? `Received ${new Date(
+                                      vial.delivery.receivedAt
+                                    ).toLocaleDateString()}`
+                                  : 'Delivery date unavailable'}
+                                {vial.delivery?.supplierReference
+                                  ? ` | Supplier ref ${vial.delivery.supplierReference}`
+                                  : ''}
                               </p>
                             </div>
                             <div>
                               <label
                                 className="form-label"
-                                htmlFor={`variant-qty-${variant.id}`}
+                                htmlFor={`vial-${vial.id}`}
                               >
-                                Packs to administer
+                                <input
+                                  id={`vial-${vial.id}`}
+                                  aria-label={`Select vial ${vial.id}`}
+                                  type="checkbox"
+                                  checked={selectedVialIds.includes(vial.id)}
+                                  onChange={(event) =>
+                                    setSelectedVialIds((current) =>
+                                      event.target.checked
+                                        ? [...current, vial.id]
+                                        : current.filter((id) => id !== vial.id)
+                                    )
+                                  }
+                                  disabled={administering}
+                                />{' '}
+                                Select
                               </label>
-                              <input
-                                id={`variant-qty-${variant.id}`}
-                                className="form-control"
-                                type="number"
-                                min={0}
-                                max={variant.stockCount}
-                                step={1}
-                                value={variantQuantities[variant.id] ?? ''}
-                                onChange={(event) =>
-                                  setVariantQuantities((current) => ({
-                                    ...current,
-                                    [variant.id]: event.target.value,
-                                  }))
-                                }
-                                disabled={
-                                  administering || variant.stockCount < 1
-                                }
-                              />
                             </div>
                           </div>
                         ))}
@@ -431,7 +396,7 @@ function ChecklistDetail() {
                       <button
                         type="submit"
                         className="btn btn-primary"
-                        disabled={administering}
+                        disabled={administering || selectedVialIds.length === 0}
                       >
                         {administering
                           ? 'Recording administration...'

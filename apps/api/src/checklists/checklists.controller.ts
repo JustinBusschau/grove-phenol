@@ -165,12 +165,12 @@ export class ChecklistsController {
   @Post(':id/administer')
   @Roles('ADMIN', 'CLINICIAN')
   @ApiOperation({
-    summary: 'Record medication variants administered for a run',
+    summary: 'Record the exact stock vials administered for a run',
   })
   @ApiAuthenticatedRoute()
-  @ApiInvalidRequest('Invalid variant selection payload')
-  @ApiMissingResource('Checklist run or variant not found')
-  @ApiStateConflict('Run not active or insufficient stock')
+  @ApiInvalidRequest('Invalid stock vial selection payload')
+  @ApiMissingResource('Checklist run or stock vial not found')
+  @ApiStateConflict('Run not active or duplicate vial selection')
   @ApiResponse({
     status: 201,
     description: 'Medication administration recorded successfully',

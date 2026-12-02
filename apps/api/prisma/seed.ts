@@ -160,6 +160,58 @@ async function upsertProcessTemplate(data: {
   });
 }
 
+async function upsertVariant(
+  medicationId: string,
+  label: string,
+  packSize: string
+) {
+  const existing = await prisma.medicationVariant.findFirst({
+    where: { medicationId, packSize },
+  });
+  return (
+    existing ??
+    prisma.medicationVariant.create({
+      data: { medicationId, label, packSize, isActive: true },
+    })
+  );
+}
+
+async function seedStockDelivery(
+  medicationId: string,
+  supplierReference: string,
+  receivedAt: string,
+  lines: Array<{
+    variantId: string;
+    lotNumber: string;
+    expiry: string;
+    expiresAt: string;
+    quantity: number;
+  }>
+) {
+  const existing = await prisma.medicationStockDelivery.findFirst({
+    where: { medicationId, supplierReference },
+  });
+  if (existing) return existing;
+
+  return prisma.medicationStockDelivery.create({
+    data: {
+      medicationId,
+      supplierReference,
+      receivedAt: new Date(receivedAt),
+      vials: {
+        create: lines.flatMap((line) =>
+          Array.from({ length: line.quantity }, () => ({
+            variantId: line.variantId,
+            lotNumber: line.lotNumber,
+            expiry: line.expiry,
+            expiresAt: new Date(line.expiresAt),
+          }))
+        ),
+      },
+    },
+  });
+}
+
 async function upsertPatient(reference: string, displayLabel: string) {
   const existing = await prisma.patient.findUnique({ where: { reference } });
   if (existing) {
@@ -195,6 +247,43 @@ async function seedDevelopmentData() {
     concentration: '100 units/mL',
     unit: 'units/hour',
   });
+
+  const tenMl = await upsertVariant(immunoglobulin.id, '10 mL vial', '10mL');
+  const eightMl = await upsertVariant(immunoglobulin.id, '8 mL vial', '8mL');
+  const twoMl = await upsertVariant(immunoglobulin.id, '2 mL vial', '2mL');
+
+  await seedStockDelivery(immunoglobulin.id, 'PH-DEL-001', '2026-01-15', [
+    {
+      variantId: tenMl.id,
+      lotNumber: 'PH-123Q',
+      expiry: '04/2027',
+      expiresAt: '2027-04-30T00:00:00.000Z',
+      quantity: 12,
+    },
+  ]);
+  await seedStockDelivery(immunoglobulin.id, 'PH-DEL-002', '2026-03-01', [
+    {
+      variantId: tenMl.id,
+      lotNumber: 'PH-156Y',
+      expiry: '06/2027',
+      expiresAt: '2027-06-30T00:00:00.000Z',
+      quantity: 10,
+    },
+    {
+      variantId: eightMl.id,
+      lotNumber: 'PH-156K',
+      expiry: '06/2027',
+      expiresAt: '2027-06-30T00:00:00.000Z',
+      quantity: 2,
+    },
+    {
+      variantId: twoMl.id,
+      lotNumber: 'PH-156P',
+      expiry: '06/2027',
+      expiresAt: '2027-06-30T00:00:00.000Z',
+      quantity: 2,
+    },
+  ]);
 
   const scigTemplate = await upsertProcessTemplate({
     name: 'SCIg infusion',
