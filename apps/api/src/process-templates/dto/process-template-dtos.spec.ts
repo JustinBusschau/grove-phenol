@@ -1,8 +1,23 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { ProcessTemplateQueryDto } from './process-template-query.dto';
 import { UpdateProcessTemplateDto } from './update-process-template.dto';
 
 describe('Process template DTOs', () => {
+  it('accepts only active or archived status filters', async () => {
+    await expect(
+      validate(plainToInstance(ProcessTemplateQueryDto, {}))
+    ).resolves.toHaveLength(0);
+    await expect(
+      validate(plainToInstance(ProcessTemplateQueryDto, { status: 'ARCHIVED' }))
+    ).resolves.toHaveLength(0);
+
+    const errors = await validate(
+      plainToInstance(ProcessTemplateQueryDto, { status: 'DELETED' })
+    );
+    expect(errors.map((error) => error.property)).toContain('status');
+  });
+
   it('accepts an update payload with cleared optional links', async () => {
     const dto = plainToInstance(UpdateProcessTemplateDto, {
       name: 'SCIg infusion',

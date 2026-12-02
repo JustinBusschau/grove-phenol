@@ -12,18 +12,26 @@ import {
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { ProcessTemplate } from '../../lib/checklists';
 
+type TemplateStatus = 'ACTIVE' | 'ARCHIVED';
+
 export default function ProcessTemplatesPage() {
   const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
+  const [status, setStatus] = useState<TemplateStatus>('ACTIVE');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const { push } = useRouter();
 
   const fetchTemplates = useCallback(async () => {
+    setLoading(true);
     setLoadError('');
     try {
-      const data = await apiRequest<ProcessTemplate[]>('/process-templates');
-      setTemplates(data.filter((template) => template.isActive));
+      const data = await apiRequest<ProcessTemplate[]>(
+        `/process-templates?status=${status}`
+      );
+      setTemplates(data);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
@@ -37,7 +45,7 @@ export default function ProcessTemplatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [push]);
+  }, [push, status]);
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -54,7 +62,27 @@ export default function ProcessTemplatesPage() {
 
     setIsAdmin(user.role === 'ADMIN');
     fetchTemplates();
-  }, [push, fetchTemplates]);
+  }, [fetchTemplates, push]);
+
+  const handleArchive = async (id: string) => {
+    setActionError('');
+    setActionMessage('');
+    try {
+      await apiRequest(`/process-templates/${encodeURIComponent(id)}/archive`, {
+        method: 'PUT',
+      });
+      setActionMessage('Template archived.');
+      await fetchTemplates();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        push(SESSION_EXPIRED_PATH);
+        return;
+      }
+      setActionError(
+        error instanceof Error ? error.message : 'Unable to archive template'
+      );
+    }
+  };
 
   return (
     <div className="container">
@@ -65,13 +93,46 @@ export default function ProcessTemplatesPage() {
         </Link>
       </div>
 
+      <div
+        className="template-filters"
+        role="group"
+        aria-label="Template status"
+      >
+        <button
+          type="button"
+          className={`btn btn-sm ${
+            status === 'ACTIVE' ? 'btn-primary' : 'btn-secondary'
+          }`}
+          aria-pressed={status === 'ACTIVE'}
+          onClick={() => setStatus('ACTIVE')}
+        >
+          Active
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${
+            status === 'ARCHIVED' ? 'btn-primary' : 'btn-secondary'
+          }`}
+          aria-pressed={status === 'ARCHIVED'}
+          onClick={() => setStatus('ARCHIVED')}
+        >
+          Archived
+        </button>
+      </div>
+
       {loadError && <div className="alert alert-error">{loadError}</div>}
+      {actionError && <div className="alert alert-error">{actionError}</div>}
+      {actionMessage && (
+        <div className="alert alert-success">{actionMessage}</div>
+      )}
 
       {loading ? (
         <p className="text-muted">Loading process templates...</p>
       ) : templates.length === 0 ? (
         <p className="text-muted">
-          No active process templates found.{' '}
+          {status === 'ACTIVE'
+            ? 'No active process templates found. '
+            : 'No archived process templates found. '}
           <Link href="/process-templates/new">Create a process template</Link>.
         </p>
       ) : (
@@ -83,7 +144,7 @@ export default function ProcessTemplatesPage() {
                   {template.name} (v{template.version})
                 </h2>
                 <div className="template-actions">
-                  {isAdmin && (
+                  {status === 'ACTIVE' && isAdmin && (
                     <Link
                       href={`/process-templates/edit?template=${encodeURIComponent(
                         template.id
@@ -93,7 +154,16 @@ export default function ProcessTemplatesPage() {
                       Edit
                     </Link>
                   )}
-                  <span className="badge">Active</span>
+                  {status === 'ACTIVE' && isAdmin && (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => handleArchive(template.id)}
+                    >
+                      Archive
+                    </button>
+                  )}
+                  <span className="badge">{status}</span>
                 </div>
               </div>
               {template.description && (
@@ -136,6 +206,12 @@ export default function ProcessTemplatesPage() {
           align-items: center;
           gap: var(--spacing-sm);
           margin-bottom: var(--spacing-lg);
+        }
+
+        .template-filters {
+          display: flex;
+          gap: var(--spacing-sm);
+          margin-bottom: var(--spacing-md);
         }
 
         .template-list {

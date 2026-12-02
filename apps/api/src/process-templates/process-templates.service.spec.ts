@@ -90,8 +90,19 @@ describe('ProcessTemplatesService', () => {
           },
           steps: { orderBy: { order: 'asc' } },
         },
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { version: 'desc' }],
       });
+    });
+
+    it('returns archived versions when requested', async () => {
+      prismaMocks.processTemplate.findMany.mockResolvedValue([]);
+
+      await expect(service.findAll({ status: 'ARCHIVED' })).resolves.toEqual(
+        []
+      );
+      expect(prismaMocks.processTemplate.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isActive: false } })
+      );
     });
   });
 
@@ -395,6 +406,63 @@ describe('ProcessTemplatesService', () => {
       await expect(
         service.update('missing', data, admin, audit)
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('archive', () => {
+    it('archives an active version and audits the change', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        name: 'SCIg infusion',
+        version: 2,
+        isActive: true,
+      });
+      prismaMocks.processTemplate.update.mockResolvedValue({
+        id: 'template-1',
+        isActive: false,
+      });
+
+      await expect(
+        service.archive('template-1', admin, audit)
+      ).resolves.toEqual({ id: 'template-1', isActive: false });
+
+      expect(prismaMocks.processTemplate.update).toHaveBeenCalledWith({
+        where: { id: 'template-1' },
+        data: { isActive: false },
+      });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: admin.id,
+          action: 'ARCHIVE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: 'template-1',
+          oldValues: { isActive: true, name: 'SCIg infusion', version: 2 },
+          newValues: { isActive: false, name: 'SCIg infusion', version: 2 },
+        }),
+      });
+    });
+
+    it('rejects a missing template', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.archive('missing', admin, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('rejects an already archived template', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        name: 'SCIg infusion',
+        version: 2,
+        isActive: false,
+      });
+
+      await expect(
+        service.archive('template-1', admin, audit)
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.processTemplate.update).not.toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 

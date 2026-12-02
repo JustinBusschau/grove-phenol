@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Request,
   UseGuards,
 } from '@nestjs/common';
@@ -21,6 +22,7 @@ import {
   ApiStateConflict,
 } from '../common/swagger/api-errors';
 import { CreateProcessTemplateDto } from './dto/create-process-template.dto';
+import { ProcessTemplateQueryDto } from './dto/process-template-query.dto';
 import { UpdateProcessTemplateDto } from './dto/update-process-template.dto';
 import { ProcessTemplatesService } from './process-templates.service';
 
@@ -32,11 +34,14 @@ export class ProcessTemplatesController {
 
   @Get()
   @Roles('ADMIN', 'CLINICIAN')
-  @ApiOperation({ summary: 'Get active reusable process templates' })
+  @ApiOperation({
+    summary: 'Get active or archived reusable process templates',
+  })
   @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid process template status filter')
   @ApiResponse({ status: 200, description: 'Templates retrieved successfully' })
-  async findAll() {
-    return this.service.findAll();
+  async findAll(@Query() query: ProcessTemplateQueryDto) {
+    return this.service.findAll(query);
   }
 
   @Get(':id')
@@ -80,6 +85,21 @@ export class ProcessTemplatesController {
     @Audit() audit: AuditContext
   ) {
     return this.service.update(id, data, req.user, audit);
+  }
+
+  @Put(':id/archive')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Archive an active process template version' })
+  @ApiAuthenticatedRoute()
+  @ApiMissingResource('Process template not found')
+  @ApiStateConflict('Only an active process template version can be archived')
+  @ApiResponse({ status: 200, description: 'Template archived' })
+  async archive(
+    @Param('id') id: string,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.service.archive(id, req.user, audit);
   }
 
   @Put(':id/deactivate')

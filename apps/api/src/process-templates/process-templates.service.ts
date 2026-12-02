@@ -9,6 +9,7 @@ import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CreateProcessTemplateDto } from './dto/create-process-template.dto';
+import { ProcessTemplateQueryDto } from './dto/process-template-query.dto';
 import { UpdateProcessTemplateDto } from './dto/update-process-template.dto';
 
 interface AuditEventData {
@@ -24,16 +25,18 @@ interface AuditEventData {
 export class ProcessTemplatesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll() {
+  async findAll(query: ProcessTemplateQueryDto = {}) {
+    const status = query.status ?? 'ACTIVE';
+
     return this.prisma.processTemplate.findMany({
-      where: { isActive: true },
+      where: { isActive: status === 'ACTIVE' },
       include: {
         medication: {
           select: { id: true, name: true, concentration: true, unit: true },
         },
         steps: { orderBy: { order: 'asc' } },
       },
-      orderBy: { name: 'asc' },
+      orderBy: [{ name: 'asc' }, { version: 'desc' }],
     });
   }
 
@@ -233,6 +236,48 @@ export class ProcessTemplatesService {
       );
 
       return template;
+    });
+  }
+
+  async archive(id: string, actor: AuthenticatedUser, audit: AuditContext) {
+    return this.prisma.$transaction(async (tx) => {
+      const template = await tx.processTemplate.findUnique({ where: { id } });
+      if (!template) {
+        throw new NotFoundException(`Process template ${id} was not found`);
+      }
+      if (!template.isActive) {
+        throw new ConflictException(
+          'Only an active process template version can be archived'
+        );
+      }
+
+      const updated = await tx.processTemplate.update({
+        where: { id },
+        data: { isActive: false },
+      });
+
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: actor.id,
+          action: 'ARCHIVE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: id,
+          oldValues: {
+            isActive: template.isActive,
+            name: template.name,
+            version: template.version,
+          },
+          newValues: {
+            isActive: false,
+            name: template.name,
+            version: template.version,
+          },
+        },
+        audit
+      );
+
+      return updated;
     });
   }
 

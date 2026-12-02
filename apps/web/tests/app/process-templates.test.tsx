@@ -94,12 +94,21 @@ describe('process template pages', () => {
     localStorage.clear();
     mockedIsAuthenticated.mockReturnValue(true);
     mockedGetUser.mockReturnValue(user);
-    mockedApiRequest.mockImplementation(async (path: string) => {
-      if (path === '/medications') return medications;
-      if (path === '/process-templates') return [template];
-      if (path === '/process-templates/template-1') return template;
-      return {};
-    });
+    mockedApiRequest.mockImplementation(
+      async (path: string, options?: { method?: string }) => {
+        if (path === '/medications') return medications;
+        if (path === '/process-templates?status=ACTIVE') return [template];
+        if (path === '/process-templates?status=ARCHIVED') return [];
+        if (path === '/process-templates/template-1') return template;
+        if (
+          path === '/process-templates/template-1/archive' &&
+          options?.method === 'PUT'
+        ) {
+          return {};
+        }
+        return {};
+      }
+    );
   });
 
   describe('ProcessTemplatesPage', () => {
@@ -128,12 +137,18 @@ describe('process template pages', () => {
       const items = screen.getAllByRole('listitem');
       expect(items[0]).toHaveTextContent('Confirm patient reference');
       expect(items[1]).toHaveTextContent('Record batch');
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/process-templates?status=ACTIVE'
+      );
       expect(
         screen.queryByRole('link', { name: /^edit$/i })
       ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /^archive$/i })
+      ).not.toBeInTheDocument();
     });
 
-    it('shows admins a link to edit the active template version', async () => {
+    it('shows admins an edit link and archive action for active templates', async () => {
       mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
 
       render(<ProcessTemplatesPage />);
@@ -143,6 +158,101 @@ describe('process template pages', () => {
         'href',
         '/process-templates/edit?template=template-1'
       );
+      expect(
+        screen.getByRole('button', { name: /^archive$/i })
+      ).toBeInTheDocument();
+    });
+
+    it('archives an active template and refreshes the list', async () => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+
+      render(<ProcessTemplatesPage />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /^archive$/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/process-templates/template-1/archive',
+          { method: 'PUT' }
+        )
+      );
+      expect(await screen.findByText('Template archived.')).toBeInTheDocument();
+    });
+
+    it('shows archive errors without redirecting', async () => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/process-templates?status=ACTIVE') return [template];
+          if (
+            path === '/process-templates/template-1/archive' &&
+            options?.method === 'PUT'
+          ) {
+            throw new MockApiError('Already archived', 409);
+          }
+          return {};
+        }
+      );
+
+      render(<ProcessTemplatesPage />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /^archive$/i })
+      );
+
+      expect(await screen.findByText('Already archived')).toBeInTheDocument();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it('redirects when the session expires during archive', async () => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/process-templates?status=ACTIVE') return [template];
+          if (
+            path === '/process-templates/template-1/archive' &&
+            options?.method === 'PUT'
+          ) {
+            throw new MockApiError('Expired', 401);
+          }
+          return {};
+        }
+      );
+
+      render(<ProcessTemplatesPage />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /^archive$/i })
+      );
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+    });
+
+    it('loads archived templates without edit or archive actions', async () => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+      mockedApiRequest.mockImplementation(async (path: string) => {
+        if (path === '/process-templates?status=ACTIVE') return [template];
+        if (path === '/process-templates?status=ARCHIVED') {
+          return [{ ...template, isActive: false }];
+        }
+        return {};
+      });
+
+      render(<ProcessTemplatesPage />);
+      await screen.findByText(/immunoglobulin infusion \(v2\)/i);
+      fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+
+      expect(await screen.findByText('ARCHIVED')).toBeInTheDocument();
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/process-templates?status=ARCHIVED'
+      );
+      expect(
+        screen.queryByRole('link', { name: /^edit$/i })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /^archive$/i })
+      ).not.toBeInTheDocument();
     });
 
     it('shows empty and error states', async () => {

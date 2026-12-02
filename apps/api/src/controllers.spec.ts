@@ -150,6 +150,7 @@ describe('ProcessTemplatesController', () => {
       findById: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      archive: jest.fn(),
       deactivate: jest.fn(),
     } as unknown as jest.Mocked<ProcessTemplatesService>;
     controller = new ProcessTemplatesController(service);
@@ -166,13 +167,16 @@ describe('ProcessTemplatesController', () => {
       steps: [{ title: 'Confirm patient', order: 1 }],
     };
 
-    await controller.findAll();
+    const query = { status: 'ARCHIVED' as const };
+
+    await controller.findAll(query);
     await controller.findById('template-1');
     await controller.create(createData, request as never, audit);
     await controller.update('template-1', updateData, request as never, audit);
+    await controller.archive('template-1', request as never, audit);
     await controller.deactivate('template-1', request as never, audit);
 
-    expect(service.findAll).toHaveBeenCalled();
+    expect(service.findAll).toHaveBeenCalledWith(query);
     expect(service.findById).toHaveBeenCalledWith('template-1');
     expect(service.create).toHaveBeenCalledWith(createData, actor, audit);
     expect(service.update).toHaveBeenCalledWith(
@@ -181,6 +185,7 @@ describe('ProcessTemplatesController', () => {
       actor,
       audit
     );
+    expect(service.archive).toHaveBeenCalledWith('template-1', actor, audit);
     expect(service.deactivate).toHaveBeenCalledWith('template-1', actor, audit);
   });
 });

@@ -92,6 +92,9 @@ describe('Swagger contract', () => {
       { bearer: [] },
     ]);
     expect(
+      document.paths['/process-templates/{id}/archive']?.put?.security
+    ).toEqual([{ bearer: [] }]);
+    expect(
       document.paths['/process-templates/{id}/deactivate']?.put?.security
     ).toEqual([{ bearer: [] }]);
 
