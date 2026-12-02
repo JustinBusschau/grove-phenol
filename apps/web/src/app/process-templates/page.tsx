@@ -16,6 +16,7 @@ export default function ProcessTemplatesPage() {
   const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
   const { push } = useRouter();
 
   const fetchTemplates = useCallback(async () => {
@@ -44,12 +45,14 @@ export default function ProcessTemplatesPage() {
       return;
     }
 
-    if (!getUser()) {
+    const user = getUser();
+    if (!user) {
       logout();
       push(SESSION_EXPIRED_PATH);
       return;
     }
 
+    setIsAdmin(user.role === 'ADMIN');
     fetchTemplates();
   }, [push, fetchTemplates]);
 
@@ -79,7 +82,19 @@ export default function ProcessTemplatesPage() {
                 <h2 className="card-title">
                   {template.name} (v{template.version})
                 </h2>
-                <span className="badge">Active</span>
+                <div className="template-actions">
+                  {isAdmin && (
+                    <Link
+                      href={`/process-templates/edit?template=${encodeURIComponent(
+                        template.id
+                      )}`}
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Edit
+                    </Link>
+                  )}
+                  <span className="badge">Active</span>
+                </div>
               </div>
               {template.description && (
                 <p className="text-muted">{template.description}</p>
@@ -134,6 +149,12 @@ export default function ProcessTemplatesPage() {
           padding: var(--spacing-xs) var(--spacing-sm);
           border-radius: var(--border-radius);
           font-size: 0.875rem;
+        }
+
+        .template-actions {
+          display: flex;
+          align-items: center;
+          gap: var(--spacing-sm);
         }
 
         @media (max-width: 768px) {

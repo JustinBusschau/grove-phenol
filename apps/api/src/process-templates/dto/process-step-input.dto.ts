@@ -3,6 +3,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -12,6 +13,7 @@ export class ProcessStepInputDto {
   @ApiProperty({ example: 'Confirm patient reference', maxLength: 120 })
   @IsString()
   @MinLength(2)
+  @Matches(/\S/, { message: 'title must not be blank' })
   @MaxLength(120)
   title!: string;
 

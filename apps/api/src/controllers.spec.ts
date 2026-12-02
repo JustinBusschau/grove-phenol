@@ -2,6 +2,8 @@ import { ChecklistsController } from './checklists/checklists.controller';
 import { ChecklistsService } from './checklists/checklists.service';
 import { MedicationsController } from './medications/medications.controller';
 import { MedicationsService } from './medications/medications.service';
+import { ProcessTemplatesController } from './process-templates/process-templates.controller';
+import { ProcessTemplatesService } from './process-templates/process-templates.service';
 import { UsersController } from './users/users.controller';
 import { UsersService } from './users/users.service';
 
@@ -135,6 +137,51 @@ describe('MedicationsController', () => {
       audit
     );
     expect(service.deactivate).toHaveBeenCalledWith('med-1', actor, audit);
+  });
+});
+
+describe('ProcessTemplatesController', () => {
+  let service: jest.Mocked<ProcessTemplatesService>;
+  let controller: ProcessTemplatesController;
+
+  beforeEach(() => {
+    service = {
+      findAll: jest.fn(),
+      findById: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      deactivate: jest.fn(),
+    } as unknown as jest.Mocked<ProcessTemplatesService>;
+    controller = new ProcessTemplatesController(service);
+  });
+
+  it('delegates reads and versioned writes with the authenticated admin', async () => {
+    const createData = {
+      name: 'SCIg infusion',
+      steps: [{ title: 'Confirm patient', order: 1 }],
+    };
+    const updateData = {
+      name: 'SCIg infusion',
+      description: 'Updated protocol',
+      steps: [{ title: 'Confirm patient', order: 1 }],
+    };
+
+    await controller.findAll();
+    await controller.findById('template-1');
+    await controller.create(createData, request as never, audit);
+    await controller.update('template-1', updateData, request as never, audit);
+    await controller.deactivate('template-1', request as never, audit);
+
+    expect(service.findAll).toHaveBeenCalled();
+    expect(service.findById).toHaveBeenCalledWith('template-1');
+    expect(service.create).toHaveBeenCalledWith(createData, actor, audit);
+    expect(service.update).toHaveBeenCalledWith(
+      'template-1',
+      updateData,
+      actor,
+      audit
+    );
+    expect(service.deactivate).toHaveBeenCalledWith('template-1', actor, audit);
   });
 });
 

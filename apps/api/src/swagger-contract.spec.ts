@@ -88,6 +88,9 @@ describe('Swagger contract', () => {
     expect(document.paths['/process-templates']?.post?.security).toEqual([
       { bearer: [] },
     ]);
+    expect(document.paths['/process-templates/{id}']?.put?.security).toEqual([
+      { bearer: [] },
+    ]);
     expect(
       document.paths['/process-templates/{id}/deactivate']?.put?.security
     ).toEqual([{ bearer: [] }]);
@@ -96,8 +99,14 @@ describe('Swagger contract', () => {
     const createTemplate = schemas.CreateProcessTemplateDto as {
       required?: string[];
     };
+    const updateTemplate = schemas.UpdateProcessTemplateDto as {
+      required?: string[];
+    };
 
     expect(createTemplate.required).toEqual(
+      expect.arrayContaining(['name', 'steps'])
+    );
+    expect(updateTemplate.required).toEqual(
       expect.arrayContaining(['name', 'steps'])
     );
   });

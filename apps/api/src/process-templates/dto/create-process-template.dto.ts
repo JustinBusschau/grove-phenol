@@ -5,6 +5,7 @@ import {
   IsArray,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
   ValidateNested,
@@ -18,6 +19,7 @@ export class CreateProcessTemplateDto {
   })
   @IsString()
   @MinLength(2)
+  @Matches(/\S/, { message: 'name must not be blank' })
   @MaxLength(80)
   name!: string;
 

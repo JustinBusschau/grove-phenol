@@ -1,12 +1,17 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProcessTemplatesPage from '../../src/app/process-templates/page';
+import EditProcessTemplatePage from '../../src/app/process-templates/edit/page';
 import NewProcessTemplatePage from '../../src/app/process-templates/new/page';
 import { getUser, isAuthenticated, logout } from '../../src/lib/auth';
 import { apiRequest } from '../../src/lib/api-client';
 
 jest.mock('next/navigation', () => {
   const push = jest.fn();
-  return { useRouter: () => ({ push }), __mockPush: push };
+  return {
+    useRouter: () => ({ push }),
+    useSearchParams: () => new URLSearchParams('template=template-1'),
+    __mockPush: push,
+  };
 });
 
 jest.mock('../../src/lib/auth', () => ({
@@ -92,6 +97,7 @@ describe('process template pages', () => {
     mockedApiRequest.mockImplementation(async (path: string) => {
       if (path === '/medications') return medications;
       if (path === '/process-templates') return [template];
+      if (path === '/process-templates/template-1') return template;
       return {};
     });
   });
@@ -122,6 +128,21 @@ describe('process template pages', () => {
       const items = screen.getAllByRole('listitem');
       expect(items[0]).toHaveTextContent('Confirm patient reference');
       expect(items[1]).toHaveTextContent('Record batch');
+      expect(
+        screen.queryByRole('link', { name: /^edit$/i })
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows admins a link to edit the active template version', async () => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+
+      render(<ProcessTemplatesPage />);
+
+      const editLink = await screen.findByRole('link', { name: /^edit$/i });
+      expect(editLink).toHaveAttribute(
+        'href',
+        '/process-templates/edit?template=template-1'
+      );
     });
 
     it('shows empty and error states', async () => {
@@ -137,6 +158,96 @@ describe('process template pages', () => {
       render(<ProcessTemplatesPage />);
       expect(await screen.findByText('Denied')).toBeInTheDocument();
       expect(mockPush).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('EditProcessTemplatePage', () => {
+    beforeEach(() => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+    });
+
+    it('loads the active template and submits a new version', async () => {
+      render(<EditProcessTemplatePage />);
+
+      expect(
+        await screen.findByDisplayValue('Immunoglobulin infusion')
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText(/template description \(optional\)/i)
+      ).toHaveValue('Standard protocol');
+      expect(screen.getByLabelText(/medication \(optional\)/i)).toHaveValue(
+        'med-1'
+      );
+      expect(
+        screen.getByText(/saving creates a new active version/i)
+      ).toBeInTheDocument();
+
+      fireEvent.change(
+        screen.getByLabelText(/template description \(optional\)/i),
+        { target: { value: '' } }
+      );
+      fireEvent.change(screen.getByLabelText(/medication \(optional\)/i), {
+        target: { value: '' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/process-templates/template-1',
+          {
+            method: 'PUT',
+            body: {
+              name: 'Immunoglobulin infusion',
+              description: null,
+              medicationId: null,
+              steps: [
+                { title: 'Confirm patient reference', order: 1 },
+                { title: 'Record batch', order: 2 },
+              ],
+            },
+          }
+        )
+      );
+      expect(mockPush).toHaveBeenCalledWith('/process-templates');
+    });
+
+    it('validates duplicate step order before saving', async () => {
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Immunoglobulin infusion');
+
+      fireEvent.change(screen.getByLabelText(/step 2 order/i), {
+        target: { value: '1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+
+      expect(
+        await screen.findByText(/step order numbers must be unique/i)
+      ).toBeInTheDocument();
+      expect(mockedApiRequest).not.toHaveBeenCalledWith(
+        '/process-templates/template-1',
+        expect.anything()
+      );
+    });
+
+    it('blocks clinicians from editing', async () => {
+      mockedGetUser.mockReturnValue(user);
+
+      render(<EditProcessTemplatePage />);
+
+      expect(
+        await screen.findByText(/only administrators can edit/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /save new version/i })
+      ).not.toBeInTheDocument();
+      expect(mockedApiRequest).not.toHaveBeenCalledWith(
+        '/process-templates/template-1',
+        expect.anything()
+      );
     });
   });
 

@@ -18,8 +18,10 @@ import {
   ApiAuthenticatedRoute,
   ApiInvalidRequest,
   ApiMissingResource,
+  ApiStateConflict,
 } from '../common/swagger/api-errors';
 import { CreateProcessTemplateDto } from './dto/create-process-template.dto';
+import { UpdateProcessTemplateDto } from './dto/update-process-template.dto';
 import { ProcessTemplatesService } from './process-templates.service';
 
 @ApiTags('process-templates')
@@ -59,6 +61,25 @@ export class ProcessTemplatesController {
     @Audit() audit: AuditContext
   ) {
     return this.service.create(data, req.user, audit);
+  }
+
+  @Put(':id')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: 'Edit a process template by creating the next active version',
+  })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid process template or step data')
+  @ApiMissingResource('Process template or medication not found')
+  @ApiStateConflict('Only the active process template version can be edited')
+  @ApiResponse({ status: 200, description: 'New template version created' })
+  async update(
+    @Param('id') id: string,
+    @Body() data: UpdateProcessTemplateDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.service.update(id, data, req.user, audit);
   }
 
   @Put(':id/deactivate')

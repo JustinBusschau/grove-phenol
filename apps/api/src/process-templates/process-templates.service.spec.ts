@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
@@ -216,6 +220,181 @@ describe('ProcessTemplatesService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
 
       expect(prismaMocks.processTemplate.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('update', () => {
+    const data = {
+      name: 'SCIg infusion',
+      description: 'Updated subcutaneous immunoglobulin',
+      medicationId: 'med-1',
+      steps: [
+        {
+          title: 'Confirm patient',
+          description: 'Check reference',
+          order: 1,
+        },
+        {
+          title: 'Prepare infusion',
+          description: 'Gather updated equipment',
+          order: 2,
+        },
+      ],
+    };
+    const existing = {
+      id: 'template-1',
+      name: 'SCIg infusion',
+      version: 2,
+      isActive: true,
+      medicationId: 'med-1',
+      steps: [{ id: 'step-1' }, { id: 'step-2' }],
+    };
+
+    it('creates the next version, deactivates the source and audits both states', async () => {
+      const created = {
+        id: 'template-3',
+        name: 'SCIg infusion',
+        version: 3,
+        isActive: true,
+        medicationId: 'med-1',
+      };
+
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(existing);
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.processTemplate.findFirst.mockResolvedValue({ version: 2 });
+      prismaMocks.processTemplate.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.processTemplate.create.mockResolvedValue(created);
+
+      await expect(
+        service.update('template-1', data, admin, audit)
+      ).resolves.toEqual(created);
+
+      expect(prismaMocks.processTemplate.updateMany).toHaveBeenCalledWith({
+        where: {
+          isActive: true,
+          OR: [{ name: 'SCIg infusion' }, { id: 'template-1' }],
+        },
+        data: { isActive: false },
+      });
+      expect(prismaMocks.processTemplate.create).toHaveBeenCalledWith({
+        data: {
+          name: 'SCIg infusion',
+          description: 'Updated subcutaneous immunoglobulin',
+          medicationId: 'med-1',
+          version: 3,
+          isActive: true,
+          steps: { create: data.steps },
+        },
+        include: {
+          medication: {
+            select: { id: true, name: true, concentration: true, unit: true },
+          },
+          steps: { orderBy: { order: 'asc' } },
+        },
+      });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: {
+          userId: admin.id,
+          action: 'UPDATE_PROCESS_TEMPLATE',
+          resourceType: 'ProcessTemplate',
+          resourceId: 'template-3',
+          oldValues: {
+            id: 'template-1',
+            name: 'SCIg infusion',
+            version: 2,
+            isActive: true,
+            medicationId: 'med-1',
+            stepCount: 2,
+          },
+          newValues: {
+            id: 'template-3',
+            name: 'SCIg infusion',
+            version: 3,
+            isActive: true,
+            medicationId: 'med-1',
+            stepCount: 2,
+            sourceTemplateId: 'template-1',
+          },
+          ipAddress: audit.ipAddress,
+          userAgent: audit.userAgent,
+        },
+      });
+    });
+
+    it('clears the medication link when medicationId is null', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(existing);
+      prismaMocks.processTemplate.findFirst.mockResolvedValue({ version: 2 });
+      prismaMocks.processTemplate.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.processTemplate.create.mockResolvedValue({
+        id: 'template-3',
+        name: 'SCIg infusion',
+        version: 3,
+        isActive: true,
+        medicationId: null,
+      });
+
+      await service.update(
+        'template-1',
+        { ...data, medicationId: null },
+        admin,
+        audit
+      );
+
+      expect(prismaMocks.medication.findUnique).not.toHaveBeenCalled();
+      expect(prismaMocks.processTemplate.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ medicationId: null }),
+        })
+      );
+    });
+
+    it('rejects duplicate step order numbers before writing', async () => {
+      await expect(
+        service.update(
+          'template-1',
+          {
+            ...data,
+            steps: [
+              { title: 'First', order: 1 },
+              { title: 'Second', order: 1 },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prismaMocks.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive source version', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        ...existing,
+        isActive: false,
+      });
+
+      await expect(
+        service.update('template-1', data, admin, audit)
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.processTemplate.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown medication', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(existing);
+      prismaMocks.medication.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update('template-1', data, admin, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prismaMocks.processTemplate.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing source version', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update('missing', data, admin, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
