@@ -93,9 +93,8 @@ function EditMedication() {
   const [variantError, setVariantError] = useState('');
   const [stockError, setStockError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const { push } = useRouter();
-  const user = getUser();
-  const isAdmin = user?.role === 'ADMIN';
 
   const fetchMedication = useCallback(async () => {
     if (!medicationId) return;
@@ -139,6 +138,7 @@ function EditMedication() {
       push(SESSION_EXPIRED_PATH);
       return;
     }
+    setIsAdmin(userData.role === 'ADMIN');
     if (!medicationId) {
       setLoadError('No medication selected.');
       setLoading(false);

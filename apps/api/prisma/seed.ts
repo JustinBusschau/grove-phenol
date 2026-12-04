@@ -140,7 +140,8 @@ async function upsertProcessTemplate(data: {
   steps: Array<{ title: string; description: string; order: number }>;
 }) {
   const existing = await prisma.processTemplate.findFirst({
-    where: { name: data.name, isActive: true },
+    where: { name: data.name },
+    orderBy: [{ isActive: 'desc' }, { version: 'desc' }],
     include: { steps: { orderBy: { order: 'asc' } } },
   });
   if (existing) {

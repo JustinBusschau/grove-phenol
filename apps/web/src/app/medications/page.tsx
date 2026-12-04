@@ -26,9 +26,8 @@ export default function MedicationsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
   const { push } = useRouter();
-  const user = getUser();
-  const isAdmin = user?.role === 'ADMIN';
 
   const fetchMedications = useCallback(async () => {
     setLoadError('');
@@ -59,6 +58,7 @@ export default function MedicationsPage() {
       push(SESSION_EXPIRED_PATH);
       return;
     }
+    setIsAdmin(userData.role === 'ADMIN');
     fetchMedications();
   }, [push, fetchMedications]);
 
