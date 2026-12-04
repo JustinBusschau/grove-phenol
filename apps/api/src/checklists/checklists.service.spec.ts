@@ -24,6 +24,7 @@ interface PrismaMocks {
     findUnique: jest.Mock;
     findUniqueOrThrow: jest.Mock;
     create: jest.Mock;
+    update: jest.Mock;
     updateMany: jest.Mock;
   };
   checklistRunStep: {
@@ -38,6 +39,15 @@ interface PrismaMocks {
   medicationStockVial: {
     findFirst: jest.Mock;
     updateMany: jest.Mock;
+  };
+  checklistRunConsumable: {
+    count: jest.Mock;
+    findMany: jest.Mock;
+    update: jest.Mock;
+  };
+  consumable: {
+    updateMany: jest.Mock;
+    update: jest.Mock;
   };
   checklistRunVialSelection: {
     create: jest.Mock;
@@ -81,6 +91,7 @@ describe('ChecklistsService', () => {
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
         updateMany: jest.fn(),
       },
       checklistRunStep: {
@@ -95,6 +106,15 @@ describe('ChecklistsService', () => {
       medicationStockVial: {
         findFirst: jest.fn(),
         updateMany: jest.fn(),
+      },
+      checklistRunConsumable: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+      },
+      consumable: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn(),
       },
       checklistRunVialSelection: {
         create: jest.fn(),
@@ -133,6 +153,8 @@ describe('ChecklistsService', () => {
       id: 'checklist-1',
       status,
       clinicianId,
+      extraConsumablesChecked: true,
+      plannedConsumablesDeductedAt: null,
     });
   };
 
@@ -278,6 +300,7 @@ describe('ChecklistsService', () => {
           templateVersion: 3,
           status: ChecklistStatus.DRAFT,
           clinicianId: clinician.id,
+          consumableCount: 0,
         },
       });
       expectOneTransaction();
@@ -455,6 +478,7 @@ describe('ChecklistsService', () => {
         newValues: {
           status: ChecklistStatus.ACTIVE,
           startedAt,
+          deductedConsumables: [],
         },
       });
       expectOneTransaction();
@@ -802,6 +826,7 @@ describe('ChecklistsService', () => {
         newValues: {
           status: ChecklistStatus.CANCELLED,
           notes: 'Patient absent',
+          restoredConsumables: [],
         },
       });
       expectOneTransaction();
@@ -1044,6 +1069,259 @@ describe('ChecklistsService', () => {
           audit
         )
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('consumables', () => {
+    const runItem = {
+      id: 'run-consumable-1',
+      runId: 'checklist-1',
+      consumableId: 'consumable-1',
+      name: 'Alcohol swab',
+      plannedQuantity: 3,
+      extraQuantity: 0,
+      order: 1,
+    };
+
+    it('deducts planned consumables on start and audits the quantities', async () => {
+      setChecklistState(ChecklistStatus.DRAFT);
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([runItem]);
+      prismaMocks.consumable.updateMany.mockResolvedValue({ count: 1 });
+      setUpdatedChecklist(ChecklistStatus.ACTIVE);
+
+      await service.startChecklist('checklist-1', clinician, audit);
+
+      expect(prismaMocks.checklistRunConsumable.findMany).toHaveBeenCalledWith({
+        where: { runId: 'checklist-1' },
+        orderBy: { order: 'asc' },
+      });
+      expect(prismaMocks.consumable.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'consumable-1',
+          isActive: true,
+          stockCount: { gte: 3 },
+        },
+        data: { stockCount: { decrement: 3 } },
+      });
+      expect(prismaMocks.checklistRun.update).toHaveBeenCalledWith({
+        where: { id: 'checklist-1' },
+        data: { plannedConsumablesDeductedAt: expect.any(Date) },
+      });
+      expectAuditEvent({
+        userId: clinician.id,
+        action: 'START_CHECKLIST_RUN',
+        checklistRunId: 'checklist-1',
+        newValues: expect.objectContaining({
+          deductedConsumables: [
+            {
+              consumableId: 'consumable-1',
+              name: 'Alcohol swab',
+              quantity: 3,
+            },
+          ],
+        }),
+      });
+    });
+
+    it('refuses to start when a planned consumable lacks stock', async () => {
+      setChecklistState(ChecklistStatus.DRAFT);
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([runItem]);
+      prismaMocks.consumable.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.startChecklist('checklist-1', clinician, audit)
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('records extra consumables, deducts stock and audits the reason', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([runItem]);
+      prismaMocks.consumable.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
+        id: 'checklist-1',
+        consumables: [{ ...runItem, extraQuantity: 1 }],
+      });
+
+      const result = await service.recordExtraConsumables(
+        'checklist-1',
+        {
+          usedExtras: true,
+          extraQuantities: [{ consumableId: 'consumable-1', quantity: 1 }],
+          reason: 'Dropped needle while preparing syringe',
+        },
+        clinician,
+        audit
+      );
+
+      expect(result).toEqual({
+        id: 'checklist-1',
+        consumables: [{ ...runItem, extraQuantity: 1 }],
+      });
+      expect(prismaMocks.checklistRunConsumable.update).toHaveBeenCalledWith({
+        where: { id: 'run-consumable-1' },
+        data: { extraQuantity: 1 },
+      });
+      expect(prismaMocks.consumable.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'consumable-1',
+          isActive: true,
+          stockCount: { gte: 1 },
+        },
+        data: { stockCount: { decrement: 1 } },
+      });
+      expect(prismaMocks.checklistRun.update).toHaveBeenCalledWith({
+        where: { id: 'checklist-1' },
+        data: {
+          extraConsumablesChecked: true,
+          extraConsumablesReason: 'Dropped needle while preparing syringe',
+        },
+      });
+      expectAuditEvent({
+        action: 'RECORD_EXTRA_CONSUMABLES',
+        newValues: {
+          usedExtras: true,
+          extraQuantities: [{ consumableId: 'consumable-1', quantity: 1 }],
+          reasonRecorded: true,
+        },
+      });
+    });
+
+    it('requires a reason when extra consumables were used', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([runItem]);
+
+      await expect(
+        service.recordExtraConsumables(
+          'checklist-1',
+          {
+            usedExtras: true,
+            extraQuantities: [{ consumableId: 'consumable-1', quantity: 1 }],
+          },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('records no extra use and clears prior quantities', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([runItem]);
+      prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
+        id: 'checklist-1',
+      });
+
+      await service.recordExtraConsumables(
+        'checklist-1',
+        { usedExtras: false },
+        clinician,
+        audit
+      );
+
+      expect(prismaMocks.checklistRunConsumable.update).toHaveBeenCalledWith({
+        where: { id: 'run-consumable-1' },
+        data: { extraQuantity: 0 },
+      });
+      expect(prismaMocks.checklistRun.update).toHaveBeenCalledWith({
+        where: { id: 'checklist-1' },
+        data: { extraConsumablesChecked: true, extraConsumablesReason: null },
+      });
+    });
+
+    it('returns previously deducted stock when the extra-use answer is corrected', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([
+        { ...runItem, extraQuantity: 2 },
+      ]);
+      prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
+        id: 'checklist-1',
+      });
+
+      await service.recordExtraConsumables(
+        'checklist-1',
+        { usedExtras: false },
+        clinician,
+        audit
+      );
+
+      expect(prismaMocks.consumable.update).toHaveBeenCalledWith({
+        where: { id: 'consumable-1' },
+        data: { stockCount: { increment: 2 } },
+      });
+      expect(prismaMocks.checklistRunConsumable.update).toHaveBeenCalledWith({
+        where: { id: 'run-consumable-1' },
+        data: { extraQuantity: 0 },
+      });
+    });
+
+    it('deducts only the change when an extra quantity is increased', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([
+        { ...runItem, extraQuantity: 1 },
+      ]);
+      prismaMocks.checklistRun.findUniqueOrThrow.mockResolvedValue({
+        id: 'checklist-1',
+      });
+
+      await service.recordExtraConsumables(
+        'checklist-1',
+        {
+          usedExtras: true,
+          extraQuantities: [{ consumableId: 'consumable-1', quantity: 3 }],
+          reason: 'Needle contaminated',
+        },
+        clinician,
+        audit
+      );
+
+      expect(prismaMocks.consumable.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'consumable-1',
+          isActive: true,
+          stockCount: { gte: 2 },
+        },
+        data: { stockCount: { decrement: 2 } },
+      });
+    });
+
+    it('restores planned consumables when a started run is cancelled', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRun.findUnique.mockResolvedValue({
+        id: 'checklist-1',
+        status: ChecklistStatus.ACTIVE,
+        clinicianId: clinician.id,
+        extraConsumablesChecked: true,
+        plannedConsumablesDeductedAt: new Date('2026-01-01T10:00:00.000Z'),
+      });
+      prismaMocks.checklistRunConsumable.findMany.mockResolvedValue([runItem]);
+      prismaMocks.checklistRun.updateMany.mockResolvedValue({ count: 1 });
+      setUpdatedChecklist(ChecklistStatus.CANCELLED);
+
+      await service.cancelChecklist('checklist-1', clinician, audit, 'Aborted');
+
+      expect(prismaMocks.consumable.update).toHaveBeenCalledWith({
+        where: { id: 'consumable-1' },
+        data: { stockCount: { increment: 3 } },
+      });
+    });
+
+    it('blocks completion until the extra-consumables check is answered', async () => {
+      prismaMocks.checklistRun.findUnique.mockResolvedValue({
+        id: 'checklist-1',
+        status: ChecklistStatus.ACTIVE,
+        clinicianId: clinician.id,
+        extraConsumablesChecked: false,
+        plannedConsumablesDeductedAt: new Date('2026-01-01T10:00:00.000Z'),
+      });
+      prismaMocks.checklistRunStep.count.mockResolvedValue(0);
+      prismaMocks.checklistRunConsumable.count.mockResolvedValue(1);
+
+      await expect(
+        service.completeChecklist('checklist-1', clinician, audit)
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prismaMocks.checklistRun.updateMany).not.toHaveBeenCalled();
     });
   });
 });

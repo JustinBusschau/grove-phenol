@@ -1,4 +1,5 @@
 import { ChecklistsModule } from './checklists/checklists.module';
+import { ConsumablesModule } from './consumables/consumables.module';
 import { MedicationsModule } from './medications/medications.module';
 import { PatientsModule } from './patients/patients.module';
 import { ProcessTemplatesModule } from './process-templates/process-templates.module';
@@ -8,6 +9,7 @@ import { workflowModulesFor } from './workflow-modules';
 const workflowModules = [
   UsersModule,
   MedicationsModule,
+  ConsumablesModule,
   PatientsModule,
   ProcessTemplatesModule,
   ChecklistsModule,

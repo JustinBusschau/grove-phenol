@@ -11,6 +11,7 @@ import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
 import { AdministerChecklistDto } from './dto/administer-checklist.dto';
 import { CreateChecklistDto } from './dto/create-checklist.dto';
+import { RecordExtraConsumablesDto } from './dto/record-extra-consumables.dto';
 
 const ALLOWED_TRANSITIONS: Record<ChecklistStatus, readonly ChecklistStatus[]> =
   {
@@ -30,6 +31,8 @@ interface ChecklistState {
   id: string;
   status: ChecklistStatus;
   clinicianId: string;
+  extraConsumablesChecked: boolean;
+  plannedConsumablesDeductedAt: Date | null;
 }
 
 interface AuditEventData {
@@ -68,6 +71,9 @@ const runInclude = {
   steps: {
     orderBy: { order: 'asc' as const },
     include: { fields: { orderBy: { order: 'asc' as const } } },
+  },
+  consumables: {
+    orderBy: { order: 'asc' as const },
   },
   vialSelections: {
     orderBy: { administeredAt: 'asc' as const },
@@ -129,6 +135,12 @@ export class ChecklistsService {
           orderBy: { order: 'asc' },
           include: { fields: { orderBy: { order: 'asc' } } },
         },
+        consumables: {
+          orderBy: { order: 'asc' },
+          include: {
+            consumable: { select: { id: true, name: true, isActive: true } },
+          },
+        },
       },
     });
     if (!template || !template.isActive) {
@@ -168,6 +180,25 @@ export class ChecklistsService {
                 : {}),
             })),
           },
+          ...((template.consumables ?? []).length > 0
+            ? {
+                consumables: {
+                  create: (template.consumables ?? []).map((item) => {
+                    if (!item.consumable.isActive) {
+                      throw new BadRequestException(
+                        `Consumable ${item.consumable.name} is no longer active`
+                      );
+                    }
+                    return {
+                      consumableId: item.consumableId,
+                      name: item.consumable.name,
+                      plannedQuantity: item.quantity,
+                      order: item.order,
+                    };
+                  }),
+                },
+              }
+            : {}),
         },
         include: runInclude,
       });
@@ -188,6 +219,7 @@ export class ChecklistsService {
             templateVersion: template.version,
             status: checklist.status,
             clinicianId: checklist.clinicianId,
+            consumableCount: (template.consumables ?? []).length,
           },
         },
         audit
@@ -215,6 +247,42 @@ export class ChecklistsService {
       });
       this.assertSingleUpdate(result.count, 'checklist run', id);
 
+      const runConsumables = await tx.checklistRunConsumable.findMany({
+        where: { runId: id },
+        orderBy: { order: 'asc' },
+      });
+      const deductedConsumables: Array<{
+        consumableId: string;
+        name: string;
+        quantity: number;
+      }> = [];
+
+      for (const item of runConsumables) {
+        const claimed = await tx.consumable.updateMany({
+          where: {
+            id: item.consumableId,
+            isActive: true,
+            stockCount: { gte: item.plannedQuantity },
+          },
+          data: { stockCount: { decrement: item.plannedQuantity } },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            `Insufficient stock for consumable ${item.name}`
+          );
+        }
+        deductedConsumables.push({
+          consumableId: item.consumableId,
+          name: item.name,
+          quantity: item.plannedQuantity,
+        });
+      }
+
+      await tx.checklistRun.update({
+        where: { id },
+        data: { plannedConsumablesDeductedAt: new Date() },
+      });
+
       const updated = await tx.checklistRun.findUniqueOrThrow({
         where: { id },
       });
@@ -231,6 +299,7 @@ export class ChecklistsService {
           newValues: {
             status: ChecklistStatus.ACTIVE,
             startedAt: updated.startedAt,
+            deductedConsumables,
           },
         },
         audit
@@ -349,6 +418,14 @@ export class ChecklistsService {
           'Cannot complete checklist with incomplete steps'
         );
       }
+      const consumableCount = await tx.checklistRunConsumable.count({
+        where: { runId: id },
+      });
+      if (consumableCount > 0 && !checklist.extraConsumablesChecked) {
+        throw new BadRequestException(
+          'Record whether any extra consumables were used before completing'
+        );
+      }
 
       const result = await tx.checklistRun.updateMany({
         where: { id, status: checklist.status },
@@ -403,6 +480,29 @@ export class ChecklistsService {
       });
       this.assertSingleUpdate(result.count, 'checklist run', id);
 
+      const restoredConsumables: Array<{
+        consumableId: string;
+        name: string;
+        quantity: number;
+      }> = [];
+      if (checklist.plannedConsumablesDeductedAt) {
+        const runConsumables = await tx.checklistRunConsumable.findMany({
+          where: { runId: id },
+          orderBy: { order: 'asc' },
+        });
+        for (const item of runConsumables) {
+          await tx.consumable.update({
+            where: { id: item.consumableId },
+            data: { stockCount: { increment: item.plannedQuantity } },
+          });
+          restoredConsumables.push({
+            consumableId: item.consumableId,
+            name: item.name,
+            quantity: item.plannedQuantity,
+          });
+        }
+      }
+
       const updated = await tx.checklistRun.findUniqueOrThrow({
         where: { id },
       });
@@ -419,6 +519,153 @@ export class ChecklistsService {
           newValues: {
             status: ChecklistStatus.CANCELLED,
             notes: reason,
+            restoredConsumables,
+          },
+        },
+        audit
+      );
+
+      return updated;
+    });
+  }
+
+  async recordExtraConsumables(
+    id: string,
+    data: RecordExtraConsumablesDto,
+    actor: AuthenticatedUser,
+    audit: AuditContext
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const checklist = await this.loadActionableChecklist(tx, id, actor);
+      if (checklist.status !== ChecklistStatus.ACTIVE) {
+        throw new ConflictException(
+          'Extra consumables can only be recorded on an active checklist'
+        );
+      }
+
+      const runConsumables = await tx.checklistRunConsumable.findMany({
+        where: { runId: id },
+        orderBy: { order: 'asc' },
+      });
+      const allowed = new Map(
+        runConsumables.map((item) => [item.consumableId, item])
+      );
+
+      const requestedExtras = new Map<string, number>();
+      let reason: string | null = null;
+
+      if (data.usedExtras) {
+        if (!data.reason || data.reason.trim().length === 0) {
+          throw new BadRequestException(
+            'A reason is required when extra consumables were used'
+          );
+        }
+        const quantities = data.extraQuantities ?? [];
+        if (quantities.length === 0) {
+          throw new BadRequestException(
+            'Record at least one extra consumable quantity'
+          );
+        }
+
+        const seen = new Set<string>();
+        for (const quantity of quantities) {
+          if (!allowed.has(quantity.consumableId)) {
+            throw new BadRequestException(
+              `Consumable ${quantity.consumableId} was not defined for this run`
+            );
+          }
+          if (seen.has(quantity.consumableId)) {
+            throw new BadRequestException(
+              `Consumable ${quantity.consumableId} can only be recorded once`
+            );
+          }
+          seen.add(quantity.consumableId);
+          requestedExtras.set(quantity.consumableId, quantity.quantity);
+        }
+        if (
+          quantities.every((quantity) => quantity.quantity === 0) ||
+          quantities.some((quantity) => quantity.quantity < 0)
+        ) {
+          throw new BadRequestException(
+            'Extra consumable quantities must include a positive value'
+          );
+        }
+        reason = data.reason.trim();
+      }
+
+      const appliedExtras: Array<{
+        consumableId: string;
+        quantity: number;
+      }> = [];
+
+      for (const item of runConsumables) {
+        const nextExtraQuantity =
+          requestedExtras.get(item.consumableId) ?? 0;
+        const delta = nextExtraQuantity - item.extraQuantity;
+
+        if (delta > 0) {
+          const claimed = await tx.consumable.updateMany({
+            where: {
+              id: item.consumableId,
+              isActive: true,
+              stockCount: { gte: delta },
+            },
+            data: { stockCount: { decrement: delta } },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException(
+              `Insufficient stock for extra consumable ${item.name}`
+            );
+          }
+        } else if (delta < 0) {
+          // A correction or a change to "no extras" returns stock that was
+          // previously deducted for this run.
+          await tx.consumable.update({
+            where: { id: item.consumableId },
+            data: { stockCount: { increment: -delta } },
+          });
+        }
+
+        if (nextExtraQuantity !== item.extraQuantity || !data.usedExtras) {
+          await tx.checklistRunConsumable.update({
+            where: { id: item.id },
+            data: { extraQuantity: nextExtraQuantity },
+          });
+        }
+
+        if (nextExtraQuantity > 0) {
+          appliedExtras.push({
+            consumableId: item.consumableId,
+            quantity: nextExtraQuantity,
+          });
+        }
+      }
+
+      await tx.checklistRun.update({
+        where: { id },
+        data: {
+          extraConsumablesChecked: true,
+          extraConsumablesReason: reason,
+        },
+      });
+
+      const updated = await tx.checklistRun.findUniqueOrThrow({
+        where: { id },
+        include: runInclude,
+      });
+
+      await this.createAuditEvent(
+        tx,
+        {
+          userId: actor.id,
+          action: 'RECORD_EXTRA_CONSUMABLES',
+          resourceType: 'ChecklistRun',
+          resourceId: id,
+          checklistRunId: id,
+          newValues: {
+            usedExtras: data.usedExtras,
+            extraQuantities: appliedExtras,
+            reasonRecorded: reason !== null,
           },
         },
         audit
@@ -553,7 +800,13 @@ export class ChecklistsService {
   ): Promise<ChecklistState> {
     const checklist = await tx.checklistRun.findUnique({
       where: { id },
-      select: { id: true, status: true, clinicianId: true },
+      select: {
+        id: true,
+        status: true,
+        clinicianId: true,
+        extraConsumablesChecked: true,
+        plannedConsumablesDeductedAt: true,
+      },
     });
 
     if (!checklist) {

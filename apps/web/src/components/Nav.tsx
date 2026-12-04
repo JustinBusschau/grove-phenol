@@ -40,6 +40,7 @@ export default function Nav() {
           <a href="/patients">Patients</a>
           <a href="/process-templates">Process templates</a>
           <a href="/medications">Medications</a>
+          <a href="/consumables">Consumables</a>
           <button
             onClick={handleLogout}
             className="nav-link"

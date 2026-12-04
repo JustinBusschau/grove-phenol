@@ -67,6 +67,23 @@ const medications = [
   },
 ];
 
+const consumables = [
+  {
+    id: 'consumable-1',
+    name: 'Alcohol swab',
+    description: 'Single-use wipe',
+    stockCount: 100,
+    isActive: true,
+  },
+  {
+    id: 'consumable-2',
+    name: 'Needle',
+    description: null,
+    stockCount: 40,
+    isActive: true,
+  },
+];
+
 const template = {
   id: 'template-1',
   name: 'Immunoglobulin infusion',
@@ -90,6 +107,15 @@ const template = {
       ],
     },
   ],
+  consumables: [
+    {
+      id: 'template-consumable-1',
+      consumableId: 'consumable-1',
+      quantity: 3,
+      order: 1,
+      consumable: consumables[0],
+    },
+  ],
 };
 
 describe('process template pages', () => {
@@ -101,6 +127,7 @@ describe('process template pages', () => {
     mockedApiRequest.mockImplementation(
       async (path: string, options?: { method?: string }) => {
         if (path === '/medications') return medications;
+        if (path === '/consumables') return consumables;
         if (path === '/process-templates?status=ACTIVE') return [template];
         if (path === '/process-templates?status=ARCHIVED') return [];
         if (path === '/process-templates/template-1') return template;
@@ -298,6 +325,11 @@ describe('process template pages', () => {
       expect(screen.getByLabelText(/step 1 recordable field 1/i)).toHaveValue(
         'Temperature'
       );
+      expect(screen.getByLabelText(/consumable 1/i)).toHaveValue(
+        'consumable-1'
+      );
+      expect(screen.getByLabelText(/quantity used/i)).toHaveValue(3);
+      expect(screen.getByLabelText(/access order/i)).toHaveValue(1);
 
       fireEvent.change(
         screen.getByLabelText(/template description \(optional\)/i),
@@ -319,6 +351,9 @@ describe('process template pages', () => {
               name: 'Immunoglobulin infusion',
               description: null,
               medicationId: null,
+              consumables: [
+                { consumableId: 'consumable-1', quantity: 3, order: 1 },
+              ],
               steps: [
                 {
                   title: 'Confirm patient reference',
@@ -493,6 +528,44 @@ describe('process template pages', () => {
       );
     });
 
+    it('posts ordered consumables with quantities', async () => {
+      render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Immunoglobulin infusion' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Prepare syringe' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /add consumable/i }));
+      fireEvent.change(screen.getByLabelText(/consumable 1/i), {
+        target: { value: 'consumable-1' },
+      });
+      fireEvent.change(screen.getByLabelText(/quantity used/i), {
+        target: { value: '3' },
+      });
+      fireEvent.change(screen.getByLabelText(/access order/i), {
+        target: { value: '1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith('/process-templates', {
+          method: 'POST',
+          body: {
+            name: 'Immunoglobulin infusion',
+            consumables: [
+              { consumableId: 'consumable-1', quantity: 3, order: 1 },
+            ],
+            steps: [{ title: 'Prepare syringe', order: 1 }],
+          },
+        })
+      );
+    });
+
     it('validates missing names and steps before posting', async () => {
       render(<NewProcessTemplatePage />);
       await screen.findByRole('option', { name: /immunoglobulin/i });
@@ -522,6 +595,7 @@ describe('process template pages', () => {
     it('preserves auth and generic error behaviour', async () => {
       mockedApiRequest.mockImplementation(async (path: string, options?) => {
         if (path === '/medications') return medications;
+        if (path === '/consumables') return consumables;
         if (path === '/process-templates' && options?.method === 'POST') {
           throw new MockApiError('Denied', 403);
         }

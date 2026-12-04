@@ -10,7 +10,11 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import { MedicationOption, ProcessTemplate } from '../../../lib/checklists';
+import {
+  Consumable,
+  MedicationOption,
+  ProcessTemplate,
+} from '../../../lib/checklists';
 
 interface StepRow {
   title: string;
@@ -26,11 +30,25 @@ const emptyStep: StepRow = {
   fields: [],
 };
 
+interface ConsumableRow {
+  consumableId: string;
+  quantity: string;
+  order: string;
+}
+
+const emptyConsumable: ConsumableRow = {
+  consumableId: '',
+  quantity: '1',
+  order: '1',
+};
+
 export default function NewProcessTemplatePage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [medicationId, setMedicationId] = useState('');
   const [medications, setMedications] = useState<MedicationOption[]>([]);
+  const [consumableOptions, setConsumableOptions] = useState<Consumable[]>([]);
+  const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
   const [steps, setSteps] = useState<StepRow[]>([{ ...emptyStep }]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -39,18 +57,22 @@ export default function NewProcessTemplatePage() {
   const [submitting, setSubmitting] = useState(false);
   const { push } = useRouter();
 
-  const fetchMedications = useCallback(async () => {
+  const fetchOptions = useCallback(async () => {
     setLoadError('');
     try {
-      const data = await apiRequest<MedicationOption[]>('/medications');
-      setMedications(data);
+      const [medicationData, consumableData] = await Promise.all([
+        apiRequest<MedicationOption[]>('/medications'),
+        apiRequest<Consumable[]>('/consumables'),
+      ]);
+      setMedications(medicationData);
+      setConsumableOptions(consumableData);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
         return;
       }
       setLoadError(
-        error instanceof Error ? error.message : 'Unable to load medications'
+        error instanceof Error ? error.message : 'Unable to load options'
       );
     } finally {
       setLoading(false);
@@ -69,8 +91,8 @@ export default function NewProcessTemplatePage() {
       return;
     }
 
-    fetchMedications();
-  }, [push, fetchMedications]);
+    fetchOptions();
+  }, [push, fetchOptions]);
 
   const updateStep = (index: number, patch: Partial<StepRow>) => {
     setSteps((current) =>
@@ -118,6 +140,15 @@ export default function NewProcessTemplatePage() {
     );
   };
 
+  const updateConsumableRow = (
+    index: number,
+    patch: Partial<ConsumableRow>
+  ) => {
+    setConsumables((current) =>
+      current.map((row, i) => (i === index ? { ...row, ...patch } : row))
+    );
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError('');
@@ -133,6 +164,40 @@ export default function NewProcessTemplatePage() {
     }
     if (steps.some((step) => !Number.isInteger(Number(step.order)))) {
       setFormError('Step order must be a whole number.');
+      return;
+    }
+    const orderedConsumables = consumables.map((row, index) => ({
+      consumableId: row.consumableId,
+      quantity: Number(row.quantity),
+      order: row.order.trim() === '' ? index + 1 : Number(row.order),
+    }));
+    if (
+      orderedConsumables.some(
+        (row) =>
+          !row.consumableId ||
+          !Number.isInteger(row.quantity) ||
+          row.quantity < 1 ||
+          !Number.isInteger(row.order) ||
+          row.order < 1
+      )
+    ) {
+      setFormError(
+        'Each consumable needs a selection, a whole-number quantity of 1 or more, and a whole-number order of 1 or more.'
+      );
+      return;
+    }
+    if (
+      new Set(orderedConsumables.map((row) => row.consumableId)).size !==
+      orderedConsumables.length
+    ) {
+      setFormError('Each consumable can only appear once.');
+      return;
+    }
+    if (
+      new Set(orderedConsumables.map((row) => row.order)).size !==
+      orderedConsumables.length
+    ) {
+      setFormError('Consumable order numbers must be unique.');
       return;
     }
 
@@ -165,6 +230,9 @@ export default function NewProcessTemplatePage() {
           name: name.trim(),
           ...(description.trim() ? { description: description.trim() } : {}),
           ...(medicationId ? { medicationId } : {}),
+          ...(orderedConsumables.length > 0
+            ? { consumables: orderedConsumables }
+            : {}),
           steps: orderedSteps,
         },
       });
@@ -248,6 +316,107 @@ export default function NewProcessTemplatePage() {
                 ))}
               </select>
             </div>
+
+            <fieldset className="step-fieldset">
+              <legend>Consumables</legend>
+              <p className="text-muted">
+                Optional stock items used for this process, in the order the
+                clinician should access them. The quantities are deducted from
+                stock when a checklist starts.
+              </p>
+              {consumables.map((row, index) => (
+                <div className="consumable-row" key={index}>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`consumable-${index}`}
+                    >
+                      Consumable {index + 1}
+                    </label>
+                    <select
+                      id={`consumable-${index}`}
+                      className="form-input"
+                      value={row.consumableId}
+                      onChange={(event) =>
+                        updateConsumableRow(index, {
+                          consumableId: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Select a consumable</option>
+                      {consumableOptions.map((consumable) => (
+                        <option key={consumable.id} value={consumable.id}>
+                          {consumable.name} (in stock: {consumable.stockCount})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`consumable-quantity-${index}`}
+                    >
+                      Quantity used
+                    </label>
+                    <input
+                      id={`consumable-quantity-${index}`}
+                      className="form-input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={row.quantity}
+                      onChange={(event) =>
+                        updateConsumableRow(index, {
+                          quantity: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`consumable-order-${index}`}
+                    >
+                      Access order
+                    </label>
+                    <input
+                      id={`consumable-order-${index}`}
+                      className="form-input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={row.order}
+                      onChange={(event) =>
+                        updateConsumableRow(index, { order: event.target.value })
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() =>
+                      setConsumables((current) =>
+                        current.filter((_, i) => i !== index)
+                      )
+                    }
+                  >
+                    Remove consumable {index + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  setConsumables((current) => [
+                    ...current,
+                    { ...emptyConsumable, order: String(current.length + 1) },
+                  ])
+                }
+              >
+                Add consumable
+              </button>
+            </fieldset>
 
             <fieldset className="step-fieldset">
               <legend>Steps</legend>
@@ -418,7 +587,8 @@ export default function NewProcessTemplatePage() {
           padding: var(--spacing-md);
         }
 
-        .step-row {
+        .step-row,
+        .consumable-row {
           border-top: 1px solid var(--color-border);
           margin-top: var(--spacing-md);
           padding-top: var(--spacing-md);

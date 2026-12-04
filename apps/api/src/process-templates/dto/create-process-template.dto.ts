@@ -11,6 +11,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ProcessStepInputDto } from './process-step-input.dto';
+import { ProcessTemplateConsumableInputDto } from './process-template-consumable-input.dto';
 
 export class CreateProcessTemplateDto {
   @ApiProperty({
@@ -41,4 +42,15 @@ export class CreateProcessTemplateDto {
   @ValidateNested({ each: true })
   @Type(() => ProcessStepInputDto)
   steps!: ProcessStepInputDto[];
+
+  @ApiPropertyOptional({
+    type: [ProcessTemplateConsumableInputDto],
+    description:
+      'Consumables required for this process, in the order the clinician should access them',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProcessTemplateConsumableInputDto)
+  consumables?: ProcessTemplateConsumableInputDto[];
 }

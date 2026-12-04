@@ -92,6 +92,20 @@ describe('ProcessTemplatesService', () => {
             orderBy: { order: 'asc' },
             include: { fields: { orderBy: { order: 'asc' } } },
           },
+          consumables: {
+            orderBy: { order: 'asc' },
+            include: {
+              consumable: {
+                select: {
+                  id: true,
+                  name: true,
+                  description: true,
+                  stockCount: true,
+                  isActive: true,
+                },
+              },
+            },
+          },
         },
         orderBy: [{ name: 'asc' }, { version: 'desc' }],
       });
@@ -182,6 +196,20 @@ describe('ProcessTemplatesService', () => {
             orderBy: { order: 'asc' },
             include: { fields: { orderBy: { order: 'asc' } } },
           },
+          consumables: {
+            orderBy: { order: 'asc' },
+            include: {
+              consumable: {
+                select: {
+                  id: true,
+                  name: true,
+                  description: true,
+                  stockCount: true,
+                  isActive: true,
+                },
+              },
+            },
+          },
         },
       });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
@@ -196,6 +224,7 @@ describe('ProcessTemplatesService', () => {
             version: 3,
             isActive: true,
             stepCount: 2,
+            consumableCount: 0,
           },
           ipAddress: audit.ipAddress,
           userAgent: audit.userAgent,
@@ -387,6 +416,20 @@ describe('ProcessTemplatesService', () => {
             orderBy: { order: 'asc' },
             include: { fields: { orderBy: { order: 'asc' } } },
           },
+          consumables: {
+            orderBy: { order: 'asc' },
+            include: {
+              consumable: {
+                select: {
+                  id: true,
+                  name: true,
+                  description: true,
+                  stockCount: true,
+                  isActive: true,
+                },
+              },
+            },
+          },
         },
       });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
@@ -410,6 +453,7 @@ describe('ProcessTemplatesService', () => {
             isActive: true,
             medicationId: 'med-1',
             stepCount: 2,
+            consumableCount: 0,
             sourceTemplateId: 'template-1',
           },
           ipAddress: audit.ipAddress,

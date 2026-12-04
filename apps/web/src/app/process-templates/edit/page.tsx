@@ -16,7 +16,11 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import { MedicationOption, ProcessTemplate } from '../../../lib/checklists';
+import {
+  Consumable,
+  MedicationOption,
+  ProcessTemplate,
+} from '../../../lib/checklists';
 
 interface StepRow {
   title: string;
@@ -32,6 +36,18 @@ const emptyStep: StepRow = {
   fields: [],
 };
 
+interface ConsumableRow {
+  consumableId: string;
+  quantity: string;
+  order: string;
+}
+
+const emptyConsumable: ConsumableRow = {
+  consumableId: '',
+  quantity: '1',
+  order: '1',
+};
+
 function EditProcessTemplate() {
   const searchParams = useSearchParams();
   const templateId = searchParams.get('template');
@@ -39,6 +55,8 @@ function EditProcessTemplate() {
   const [description, setDescription] = useState('');
   const [medicationId, setMedicationId] = useState('');
   const [medications, setMedications] = useState<MedicationOption[]>([]);
+  const [consumableOptions, setConsumableOptions] = useState<Consumable[]>([]);
+  const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
   const [steps, setSteps] = useState<StepRow[]>([{ ...emptyStep }]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -52,8 +70,9 @@ function EditProcessTemplate() {
 
     setLoadError('');
     try {
-      const [medicationData, template] = await Promise.all([
+      const [medicationData, consumableData, template] = await Promise.all([
         apiRequest<MedicationOption[]>('/medications'),
+        apiRequest<Consumable[]>('/consumables'),
         apiRequest<ProcessTemplate>(
           `/process-templates/${encodeURIComponent(templateId)}`
         ),
@@ -64,9 +83,28 @@ function EditProcessTemplate() {
       }
 
       setMedications(medicationData);
+      const templateConsumables = (template.consumables ?? []).map(
+        (item) => item.consumable
+      );
+      setConsumableOptions([
+        ...consumableData,
+        ...templateConsumables.filter(
+          (item) =>
+            !consumableData.some((option) => option.id === item.id)
+        ),
+      ]);
       setName(template.name);
       setDescription(template.description ?? '');
       setMedicationId(template.medication?.id ?? '');
+      setConsumables(
+        [...(template.consumables ?? [])]
+          .sort((a, b) => a.order - b.order)
+          .map((item) => ({
+            consumableId: item.consumableId,
+            quantity: String(item.quantity),
+            order: String(item.order),
+          }))
+      );
       setSteps(
         [...template.steps]
           .sort((a, b) => a.order - b.order)
@@ -166,6 +204,15 @@ function EditProcessTemplate() {
     );
   };
 
+  const updateConsumableRow = (
+    index: number,
+    patch: Partial<ConsumableRow>
+  ) => {
+    setConsumables((current) =>
+      current.map((row, i) => (i === index ? { ...row, ...patch } : row))
+    );
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError('');
@@ -214,6 +261,41 @@ function EditProcessTemplate() {
       return;
     }
 
+    const orderedConsumables = consumables.map((row, index) => ({
+      consumableId: row.consumableId,
+      quantity: Number(row.quantity),
+      order: row.order.trim() === '' ? index + 1 : Number(row.order),
+    }));
+    if (
+      orderedConsumables.some(
+        (row) =>
+          !row.consumableId ||
+          !Number.isInteger(row.quantity) ||
+          row.quantity < 1 ||
+          !Number.isInteger(row.order) ||
+          row.order < 1
+      )
+    ) {
+      setFormError(
+        'Each consumable needs a selection, a whole-number quantity of 1 or more, and a whole-number order of 1 or more.'
+      );
+      return;
+    }
+    if (
+      new Set(orderedConsumables.map((row) => row.consumableId)).size !==
+      orderedConsumables.length
+    ) {
+      setFormError('Each consumable can only appear once.');
+      return;
+    }
+    if (
+      new Set(orderedConsumables.map((row) => row.order)).size !==
+      orderedConsumables.length
+    ) {
+      setFormError('Consumable order numbers must be unique.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       await apiRequest<ProcessTemplate>(
@@ -224,6 +306,9 @@ function EditProcessTemplate() {
             name: name.trim(),
             description: description.trim() || null,
             medicationId: medicationId || null,
+            ...(orderedConsumables.length > 0
+              ? { consumables: orderedConsumables }
+              : {}),
             steps: orderedSteps,
           },
         }
@@ -313,6 +398,108 @@ function EditProcessTemplate() {
                 ))}
               </select>
             </div>
+
+            <fieldset className="step-fieldset">
+              <legend>Consumables</legend>
+              <p className="text-muted">
+                Optional stock items used for this process, in the order the
+                clinician should access them. The quantities are deducted from
+                stock when a checklist starts.
+              </p>
+              {consumables.map((row, index) => (
+                <div className="consumable-row" key={index}>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`consumable-${index}`}
+                    >
+                      Consumable {index + 1}
+                    </label>
+                    <select
+                      id={`consumable-${index}`}
+                      className="form-input"
+                      value={row.consumableId}
+                      onChange={(event) =>
+                        updateConsumableRow(index, {
+                          consumableId: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Select a consumable</option>
+                      {consumableOptions.map((consumable) => (
+                        <option key={consumable.id} value={consumable.id}>
+                          {consumable.name} (in stock: {consumable.stockCount})
+                          {consumable.isActive ? '' : ' — inactive'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`consumable-quantity-${index}`}
+                    >
+                      Quantity used
+                    </label>
+                    <input
+                      id={`consumable-quantity-${index}`}
+                      className="form-input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={row.quantity}
+                      onChange={(event) =>
+                        updateConsumableRow(index, {
+                          quantity: event.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label
+                      className="form-label"
+                      htmlFor={`consumable-order-${index}`}
+                    >
+                      Access order
+                    </label>
+                    <input
+                      id={`consumable-order-${index}`}
+                      className="form-input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={row.order}
+                      onChange={(event) =>
+                        updateConsumableRow(index, { order: event.target.value })
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() =>
+                      setConsumables((current) =>
+                        current.filter((_, i) => i !== index)
+                      )
+                    }
+                  >
+                    Remove consumable {index + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() =>
+                  setConsumables((current) => [
+                    ...current,
+                    { ...emptyConsumable, order: String(current.length + 1) },
+                  ])
+                }
+              >
+                Add consumable
+              </button>
+            </fieldset>
 
             <fieldset className="step-fieldset">
               <legend>Steps</legend>
@@ -485,7 +672,8 @@ function EditProcessTemplate() {
           padding: var(--spacing-md);
         }
 
-        .step-row {
+        .step-row,
+        .consumable-row {
           border-top: 1px solid var(--color-border);
           margin-top: var(--spacing-md);
           padding-top: var(--spacing-md);

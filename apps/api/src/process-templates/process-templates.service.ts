@@ -30,6 +30,20 @@ const templateInclude = {
     orderBy: { order: 'asc' as const },
     include: { fields: { orderBy: { order: 'asc' as const } } },
   },
+  consumables: {
+    orderBy: { order: 'asc' as const },
+    include: {
+      consumable: {
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          stockCount: true,
+          isActive: true,
+        },
+      },
+    },
+  },
 } satisfies Prisma.ProcessTemplateInclude;
 
 @Injectable()
@@ -64,9 +78,12 @@ export class ProcessTemplatesService {
   ) {
     this.ensureUniqueStepOrders(data.steps);
     this.ensureUniqueFieldOrders(data.steps);
+    this.ensureUniqueConsumableOrders(data.consumables);
     const medicationId = data.medicationId?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
+      await this.ensureConsumablesExist(tx, data.consumables);
+
       if (medicationId) {
         const medication = await tx.medication.findUnique({
           where: { id: medicationId },
@@ -101,6 +118,17 @@ export class ProcessTemplatesService {
           steps: {
             create: data.steps.map((step) => this.toStepCreate(step)),
           },
+          ...(data.consumables && data.consumables.length > 0
+            ? {
+                consumables: {
+                  create: data.consumables.map((consumable) => ({
+                    consumableId: consumable.consumableId,
+                    quantity: consumable.quantity,
+                    order: consumable.order,
+                  })),
+                },
+              }
+            : {}),
         },
         include: templateInclude,
       });
@@ -118,6 +146,7 @@ export class ProcessTemplatesService {
             version: template.version,
             isActive: template.isActive,
             stepCount: data.steps.length,
+            consumableCount: (data.consumables ?? []).length,
           },
         },
         audit
@@ -135,9 +164,12 @@ export class ProcessTemplatesService {
   ) {
     this.ensureUniqueStepOrders(data.steps);
     this.ensureUniqueFieldOrders(data.steps);
+    this.ensureUniqueConsumableOrders(data.consumables);
     const medicationId = data.medicationId?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
+      await this.ensureConsumablesExist(tx, data.consumables);
+
       const existing = await tx.processTemplate.findUnique({
         where: { id },
         include: { steps: { orderBy: { order: 'asc' } } },
@@ -188,6 +220,17 @@ export class ProcessTemplatesService {
           steps: {
             create: data.steps.map((step) => this.toStepCreate(step)),
           },
+          ...(data.consumables && data.consumables.length > 0
+            ? {
+                consumables: {
+                  create: data.consumables.map((consumable) => ({
+                    consumableId: consumable.consumableId,
+                    quantity: consumable.quantity,
+                    order: consumable.order,
+                  })),
+                },
+              }
+            : {}),
         },
         include: templateInclude,
       });
@@ -214,6 +257,7 @@ export class ProcessTemplatesService {
             isActive: template.isActive,
             medicationId: template.medicationId,
             stepCount: data.steps.length,
+            consumableCount: (data.consumables ?? []).length,
             sourceTemplateId: existing.id,
           },
         },
@@ -310,6 +354,44 @@ export class ProcessTemplatesService {
       if (new Set(orders).size !== orders.length) {
         throw new BadRequestException(
           `Recordable field orders must be unique within step ${step.order}`
+        );
+      }
+    }
+  }
+
+  private ensureUniqueConsumableOrders(
+    consumables?: Array<{ consumableId: string; order: number }>
+  ) {
+    if (!consumables || consumables.length === 0) {
+      return;
+    }
+    const ids = consumables.map((item) => item.consumableId);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException(
+        'Each consumable can only appear once in a process template'
+      );
+    }
+    const orders = consumables.map((item) => item.order);
+    if (new Set(orders).size !== orders.length) {
+      throw new BadRequestException('Consumable orders must be unique');
+    }
+  }
+
+  private async ensureConsumablesExist(
+    tx: Prisma.TransactionClient,
+    consumables?: Array<{ consumableId: string }>
+  ) {
+    if (!consumables || consumables.length === 0) {
+      return;
+    }
+    for (const item of consumables) {
+      const consumable = await tx.consumable.findUnique({
+        where: { id: item.consumableId },
+        select: { id: true, isActive: true },
+      });
+      if (!consumable || !consumable.isActive) {
+        throw new NotFoundException(
+          `Active consumable ${item.consumableId} was not found`
         );
       }
     }

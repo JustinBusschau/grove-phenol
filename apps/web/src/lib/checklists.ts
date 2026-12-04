@@ -59,6 +59,31 @@ export interface Medication extends MedicationOption {
   _count?: { processTemplates: number };
 }
 
+export interface Consumable {
+  id: string;
+  name: string;
+  description?: string | null;
+  stockCount: number;
+  isActive: boolean;
+}
+
+export interface ProcessTemplateConsumable {
+  id: string;
+  consumableId: string;
+  quantity: number;
+  order: number;
+  consumable: Consumable;
+}
+
+export interface ChecklistRunConsumable {
+  id: string;
+  consumableId: string;
+  name: string;
+  plannedQuantity: number;
+  extraQuantity: number;
+  order: number;
+}
+
 export interface ProcessStepFieldTemplate {
   id: string;
   label: string;
@@ -81,6 +106,7 @@ export interface ProcessTemplate {
   isActive: boolean;
   medication?: MedicationOption | null;
   steps: ProcessStepTemplate[];
+  consumables?: ProcessTemplateConsumable[];
 }
 
 export interface ChecklistRunStepField {
@@ -141,6 +167,10 @@ export interface ChecklistRun {
     lastName: string;
   };
   steps?: ChecklistRunStep[];
+  consumables?: ChecklistRunConsumable[];
+  extraConsumablesChecked?: boolean;
+  extraConsumablesReason?: string | null;
+  plannedConsumablesDeductedAt?: string | null;
   auditEvents?: ChecklistAuditEvent[];
   vialSelections?: ChecklistRunVialSelection[];
 }

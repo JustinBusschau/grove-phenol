@@ -48,6 +48,9 @@ describe('Nav', () => {
     expect(
       screen.getByRole('link', { name: /medications/i })
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /consumables/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
   });
 

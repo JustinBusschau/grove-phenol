@@ -25,6 +25,7 @@ import { CreateChecklistDto } from './dto/create-checklist.dto';
 import { CompleteChecklistStepDto } from './dto/complete-checklist-step.dto';
 import { AdministerChecklistDto } from './dto/administer-checklist.dto';
 import { CancelChecklistDto } from './dto/cancel-checklist.dto';
+import { RecordExtraConsumablesDto } from './dto/record-extra-consumables.dto';
 
 @ApiTags('checklists')
 @Controller('checklists')
@@ -113,6 +114,33 @@ export class ChecklistsController {
       audit,
       data.notes,
       data.fieldValues
+    );
+  }
+
+  @Put(':id/consumables/extra')
+  @Roles('ADMIN', 'CLINICIAN')
+  @ApiOperation({
+    summary: 'Record whether extra consumables were used during a run',
+  })
+  @ApiAuthenticatedRoute()
+  @ApiInvalidRequest('Invalid extra consumables payload')
+  @ApiMissingResource('Checklist run not found')
+  @ApiStateConflict('Run not active')
+  @ApiResponse({
+    status: 200,
+    description: 'Extra consumables recorded and stock updated',
+  })
+  async recordExtraConsumables(
+    @Param('id') id: string,
+    @Body() data: RecordExtraConsumablesDto,
+    @Request() req: AuthenticatedRequest,
+    @Audit() audit: AuditContext
+  ) {
+    return this.checklistsService.recordExtraConsumables(
+      id,
+      data,
+      req.user,
+      audit
     );
   }
 

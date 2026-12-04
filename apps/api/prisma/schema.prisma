@@ -150,9 +150,10 @@ model ProcessTemplate {
   updatedAt    DateTime @updatedAt
 
   // Relations
-  medication Medication?           @relation(fields: [medicationId], references: [id])
-  steps      ProcessStepTemplate[]
-  runs       ChecklistRun[]
+  medication  Medication?                 @relation(fields: [medicationId], references: [id])
+  steps       ProcessStepTemplate[]
+  consumables ProcessTemplateConsumable[]
+  runs        ChecklistRun[]
 
   @@unique([name, version])
   @@map("process_templates")
@@ -194,23 +195,27 @@ model ProcessStepTemplateField {
 // One use of a process template for one active patient by one clinician.
 // The patient is linked here, not on the template: the template is generic.
 model ChecklistRun {
-  id              String          @id @default(cuid())
-  patientId       String
-  templateId      String
-  templateVersion Int
-  status          ChecklistStatus @default(DRAFT)
-  startedAt       DateTime?
-  completedAt     DateTime?
-  clinicianId     String
-  notes           String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  id                           String          @id @default(cuid())
+  patientId                    String
+  templateId                   String
+  templateVersion              Int
+  status                       ChecklistStatus @default(DRAFT)
+  startedAt                    DateTime?
+  completedAt                  DateTime?
+  clinicianId                  String
+  notes                        String?
+  extraConsumablesChecked      Boolean         @default(false)
+  extraConsumablesReason       String?
+  plannedConsumablesDeductedAt DateTime?
+  createdAt                    DateTime        @default(now())
+  updatedAt                    DateTime        @updatedAt
 
   // Relations
   patient        Patient                     @relation(fields: [patientId], references: [id])
   template       ProcessTemplate             @relation(fields: [templateId], references: [id])
   clinician      User                        @relation(fields: [clinicianId], references: [id])
   steps          ChecklistRunStep[]
+  consumables    ChecklistRunConsumable[]
   auditEvents    AuditEvent[]
   vialSelections ChecklistRunVialSelection[]
 
@@ -256,6 +261,64 @@ model ChecklistRunStepField {
 
   @@unique([runStepId, order])
   @@map("checklist_run_step_fields")
+}
+
+model Consumable {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  stockCount  Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  templateItems ProcessTemplateConsumable[]
+  runItems      ChecklistRunConsumable[]
+
+  @@map("consumables")
+}
+
+// A consumable required by a process template, in the order the clinician
+// should access/check it, with the expected quantity to use per run.
+model ProcessTemplateConsumable {
+  id           String   @id @default(cuid())
+  templateId   String
+  consumableId String
+  quantity     Int
+  order        Int
+  createdAt    DateTime @default(now())
+
+  // Relations
+  template   ProcessTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  consumable Consumable      @relation(fields: [consumableId], references: [id])
+
+  @@unique([templateId, consumableId])
+  @@unique([templateId, order])
+  @@map("process_template_consumables")
+}
+
+// Snapshot of the consumables planned for a run. Planned quantities are
+// deducted on start and restored on cancellation; extra quantities are
+// deducted when the clinician records the end-of-run over-use check.
+model ChecklistRunConsumable {
+  id              String   @id @default(cuid())
+  runId           String
+  consumableId    String
+  name            String
+  plannedQuantity Int
+  extraQuantity   Int      @default(0)
+  order           Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  run        ChecklistRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  consumable Consumable   @relation(fields: [consumableId], references: [id])
+
+  @@unique([runId, consumableId])
+  @@unique([runId, order])
+  @@map("checklist_run_consumables")
 }
 
 // Immutable record of the exact vial(s) administered for a run. Lot, expiry,

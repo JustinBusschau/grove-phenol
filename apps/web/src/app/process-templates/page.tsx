@@ -176,6 +176,17 @@ export default function ProcessTemplatesPage() {
                   )
                 </p>
               )}
+              {template.consumables && template.consumables.length > 0 && (
+                <p className="text-muted mb-0">
+                  Consumables:{' '}
+                  {[...template.consumables]
+                    .sort((a, b) => a.order - b.order)
+                    .map(
+                      (item) => `${item.consumable.name} ×${item.quantity}`
+                    )
+                    .join(', ')}
+                </p>
+              )}
               <h3 className="card-title">Steps</h3>
               {template.steps.length === 0 ? (
                 <p className="text-muted">No steps defined.</p>

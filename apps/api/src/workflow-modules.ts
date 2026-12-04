@@ -1,4 +1,5 @@
 import { ChecklistsModule } from './checklists/checklists.module';
+import { ConsumablesModule } from './consumables/consumables.module';
 import { areWorkflowRoutesEnabled } from './config/environment';
 import { MedicationsModule } from './medications/medications.module';
 import { PatientsModule } from './patients/patients.module';
@@ -13,6 +14,7 @@ export function workflowModulesFor(
     ? [
         UsersModule,
         MedicationsModule,
+        ConsumablesModule,
         PatientsModule,
         ProcessTemplatesModule,
         ChecklistsModule,

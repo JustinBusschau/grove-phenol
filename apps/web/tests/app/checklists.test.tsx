@@ -125,6 +125,9 @@ const detailChecklist = {
   status: 'DRAFT' as const,
   createdAt: '2026-11-30T09:00:00.000Z',
   notes: 'Prepare according to local protocol.',
+  extraConsumablesChecked: false,
+  extraConsumablesReason: null,
+  consumables: [],
   clinician: { firstName: 'Test', lastName: 'Clinician' },
   steps: [
     {
@@ -694,6 +697,103 @@ describe('checklist pages', () => {
         await screen.findByText(/Recorded administrations/i)
       ).toBeInTheDocument();
       expect(screen.getAllByText(/LOT-1/).length).toBeGreaterThan(0);
+    });
+
+    it('requires the extra-consumables check and records quantities with a reason', async () => {
+      let extrasRecorded = false;
+      const runConsumable = {
+        id: 'run-consumable-1',
+        consumableId: 'consumable-1',
+        name: 'Alcohol swab',
+        plannedQuantity: 3,
+        extraQuantity: 0,
+        order: 1,
+      };
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string; body?: unknown }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              extraConsumablesChecked: extrasRecorded,
+              extraConsumablesReason: extrasRecorded
+                ? 'Dropped needle while preparing syringe'
+                : null,
+              consumables: [
+                {
+                  ...runConsumable,
+                  extraQuantity: extrasRecorded ? 2 : 0,
+                },
+              ],
+            };
+          }
+          if (
+            path === '/checklists/checklist-1/consumables/extra' &&
+            options?.method === 'PUT'
+          ) {
+            extrasRecorded = true;
+            return {};
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      expect(await screen.findByText('Alcohol swab')).toBeInTheDocument();
+      const completeButton = screen.getByRole('button', {
+        name: /complete checklist/i,
+      });
+      expect(completeButton).toBeDisabled();
+      expect(
+        screen.getByText(/record whether any extra consumables were used/i)
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('radio', { name: /^no$/i }));
+      expect(
+        screen.getByRole('button', { name: /record consumables check/i })
+      ).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('radio', { name: /^yes$/i }));
+      expect(
+        screen.getByRole('button', { name: /record consumables check/i })
+      ).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText(/extra alcohol swab used/i), {
+        target: { value: '2' },
+      });
+      fireEvent.change(
+        screen.getByLabelText(/reason for the extra consumables/i),
+        {
+          target: { value: 'Dropped needle while preparing syringe' },
+        }
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: /record consumables check/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/consumables/extra',
+          {
+            method: 'PUT',
+            body: {
+              usedExtras: true,
+              extraQuantities: [
+                { consumableId: 'consumable-1', quantity: 2 },
+              ],
+              reason: 'Dropped needle while preparing syringe',
+            },
+          }
+        )
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: /complete checklist/i })
+        ).toBeEnabled()
+      );
     });
   });
 });
