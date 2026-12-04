@@ -10,7 +10,11 @@ import {
   SESSION_EXPIRED_PATH,
 } from '../../../lib/auth';
 import { ApiError, apiRequest } from '../../../lib/api-client';
-import { ChecklistRun, MedicationStockVial } from '../../../lib/checklists';
+import {
+  ChecklistRun,
+  ChecklistRunStep,
+  MedicationStockVial,
+} from '../../../lib/checklists';
 
 function formatName(user?: { firstName: string; lastName: string }) {
   if (!user) return 'Unknown';
@@ -35,6 +39,7 @@ function ChecklistDetail() {
     []
   );
   const [selectedVialIds, setSelectedVialIds] = useState<string[]>([]);
+  const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>({});
   const [administering, setAdministering] = useState(false);
   const { push } = useRouter();
 
@@ -162,6 +167,16 @@ function ChecklistDetail() {
     }
   };
 
+  const completeStepBody = (step: ChecklistRunStep) => {
+    const fieldValues = (step.fields ?? [])
+      .map((field) => ({
+        fieldId: field.id,
+        value: fieldDrafts[field.id] ?? '',
+      }))
+      .filter((fieldValue) => fieldValue.value.trim().length > 0);
+    return fieldValues.length > 0 ? { fieldValues } : {};
+  };
+
   const steps = checklist?.steps ?? [];
   const allStepsComplete =
     steps.length > 0 && steps.every((step) => step.isCompleted);
@@ -278,6 +293,40 @@ function ChecklistDetail() {
                       {step.notes && (
                         <p className="text-muted mb-0">{step.notes}</p>
                       )}
+                      {step.fields && step.fields.length > 0 && (
+                        <div className="step-fields">
+                          {step.fields.map((field) =>
+                            step.isCompleted ? (
+                              <p key={field.id} className="text-muted mb-0">
+                                <strong>{field.label}:</strong>{' '}
+                                {field.value || 'Not recorded'}
+                              </p>
+                            ) : checklist.status === 'ACTIVE' ? (
+                              <div key={field.id} className="form-group">
+                                <label
+                                  className="form-label"
+                                  htmlFor={`step-field-${field.id}`}
+                                >
+                                  {field.label}
+                                </label>
+                                <input
+                                  id={`step-field-${field.id}`}
+                                  className="form-input"
+                                  value={fieldDrafts[field.id] ?? ''}
+                                  maxLength={500}
+                                  placeholder="Optional"
+                                  onChange={(event) =>
+                                    setFieldDrafts((current) => ({
+                                      ...current,
+                                      [field.id]: event.target.value,
+                                    }))
+                                  }
+                                />
+                              </div>
+                            ) : null
+                          )}
+                        </div>
+                      )}
                     </div>
                     {checklist.status === 'ACTIVE' && !step.isCompleted && (
                       <button
@@ -287,7 +336,7 @@ function ChecklistDetail() {
                           runAction(
                             `/steps/${encodeURIComponent(step.id)}/complete`,
                             'Step completed.',
-                            {}
+                            completeStepBody(step)
                           )
                         }
                       >
@@ -495,6 +544,10 @@ function ChecklistDetail() {
 
         .step-item {
           justify-content: space-between;
+        }
+
+        .step-fields {
+          margin-top: var(--spacing-sm);
         }
 
         @media (max-width: 768px) {

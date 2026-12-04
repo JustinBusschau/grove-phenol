@@ -44,6 +44,27 @@ describe('Checklist action DTOs', () => {
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
+  it('accepts optional recorded field values on a completed step', async () => {
+    const dto = plainToInstance(CompleteChecklistStepDto, {
+      notes: 'Observed',
+      fieldValues: [
+        { fieldId: 'field-1', value: '37.2 C' },
+        { fieldId: 'field-2', value: '' },
+      ],
+    });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
+  });
+
+  it('rejects malformed recorded field values', async () => {
+    const dto = plainToInstance(CompleteChecklistStepDto, {
+      fieldValues: [{ fieldId: '  ', value: 42 }],
+    });
+
+    const errors = await validate(dto);
+    expect(errors.map((error) => error.property)).toContain('fieldValues');
+  });
+
   it('rejects invalid administer selections', async () => {
     const empty = await validate(
       plainToInstance(AdministerChecklistDto, { selections: [] })

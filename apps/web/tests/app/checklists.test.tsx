@@ -129,9 +129,13 @@ const detailChecklist = {
   steps: [
     {
       id: 'step-1',
-      title: 'Confirm patient reference',
+      title: 'Record baseline observations',
       order: 1,
       isCompleted: false,
+      fields: [
+        { id: 'field-1', label: 'Temperature', order: 1 },
+        { id: 'field-2', label: 'Blood pressure', order: 2 },
+      ],
     },
   ],
   auditEvents: [
@@ -440,7 +444,9 @@ describe('checklist pages', () => {
         screen.getByText('Immunoglobulin infusion (v2)')
       ).toBeInTheDocument();
       expect(screen.getByText('Test Clinician')).toBeInTheDocument();
-      expect(screen.getByText('Confirm patient reference')).toBeInTheDocument();
+      expect(
+        screen.getByText('Record baseline observations')
+      ).toBeInTheDocument();
       expect(screen.getByText('CREATE_CHECKLIST')).toBeInTheDocument();
       expect(screen.queryByText('203.0.113.4')).toBeNull();
       expect(
@@ -506,6 +512,56 @@ describe('checklist pages', () => {
           { method: 'PUT' }
         )
       );
+    });
+
+    it('records optional step fields when completing a step', async () => {
+      let stepCompleted = false;
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (
+            path === '/checklists/checklist-1/steps/step-1/complete' &&
+            options?.method === 'PUT'
+          ) {
+            stepCompleted = true;
+            return {};
+          }
+          if (path === '/checklists/checklist-1') {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: detailChecklist.steps.map((step) => ({
+                ...step,
+                isCompleted: stepCompleted,
+                fields: step.fields?.map((field) => ({
+                  ...field,
+                  value:
+                    stepCompleted && field.id === 'field-1' ? '37.2 C' : null,
+                })),
+              })),
+            };
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      fireEvent.change(await screen.findByLabelText('Temperature'), {
+        target: { value: '37.2 C' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /complete step/i }));
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/steps/step-1/complete',
+          {
+            method: 'PUT',
+            body: { fieldValues: [{ fieldId: 'field-1', value: '37.2 C' }] },
+          }
+        )
+      );
+      expect(await screen.findByText('37.2 C')).toBeInTheDocument();
+      expect(screen.getByText('Not recorded')).toBeInTheDocument();
     });
 
     it('cancels a draft checklist', async () => {

@@ -59,4 +59,41 @@ describe('Process template DTOs', () => {
 
     expect(errors.map((error) => error.property)).toContain('steps');
   });
+
+  it('accepts recordable fields on a step', async () => {
+    const errors = await validate(
+      plainToInstance(UpdateProcessTemplateDto, {
+        name: 'Observation process',
+        steps: [
+          {
+            title: 'Record baseline observations',
+            order: 1,
+            fields: [
+              { label: 'Temperature', order: 1 },
+              { label: 'Blood pressure', order: 2 },
+            ],
+          },
+        ],
+      })
+    );
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('rejects blank recordable field labels and invalid orders', async () => {
+    const errors = await validate(
+      plainToInstance(UpdateProcessTemplateDto, {
+        name: 'Observation process',
+        steps: [
+          {
+            title: 'Record baseline observations',
+            order: 1,
+            fields: [{ label: '  ', order: 0 }],
+          },
+        ],
+      })
+    );
+
+    expect(errors.map((error) => error.property)).toContain('steps');
+  });
 });

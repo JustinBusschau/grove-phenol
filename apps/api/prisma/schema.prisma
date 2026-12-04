@@ -167,10 +167,28 @@ model ProcessStepTemplate {
   createdAt   DateTime @default(now())
 
   // Relations
-  template ProcessTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  template ProcessTemplate            @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  fields   ProcessStepTemplateField[]
 
   @@unique([templateId, order])
   @@map("process_step_templates")
+}
+
+// Optional labelled text a clinician can record for a template step, e.g.
+// "Temperature", "Blood pressure" or "Medication". Declaring fields here is
+// how the template says what can be captured; all values remain optional.
+model ProcessStepTemplateField {
+  id             String   @id @default(cuid())
+  templateStepId String
+  label          String
+  order          Int
+  createdAt      DateTime @default(now())
+
+  // Relations
+  templateStep ProcessStepTemplate @relation(fields: [templateStepId], references: [id], onDelete: Cascade)
+
+  @@unique([templateStepId, order])
+  @@map("process_step_template_fields")
 }
 
 // One use of a process template for one active patient by one clinician.
@@ -213,11 +231,31 @@ model ChecklistRunStep {
   updatedAt   DateTime  @updatedAt
 
   // Relations
-  run         ChecklistRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run         ChecklistRun            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  fields      ChecklistRunStepField[]
   auditEvents AuditEvent[]
 
   @@unique([runId, order])
   @@map("checklist_run_steps")
+}
+
+// The labelled fields a run step was created with, copied from the template
+// version so later template edits cannot rewrite a historical run. Values are
+// optional free text and stay null until the clinician records them.
+model ChecklistRunStepField {
+  id        String   @id @default(cuid())
+  runStepId String
+  label     String
+  order     Int
+  value     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  runStep ChecklistRunStep @relation(fields: [runStepId], references: [id], onDelete: Cascade)
+
+  @@unique([runStepId, order])
+  @@map("checklist_run_step_fields")
 }
 
 // Immutable record of the exact vial(s) administered for a run. Lot, expiry,

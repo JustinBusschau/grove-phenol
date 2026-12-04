@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsInt,
   IsOptional,
   IsString,
@@ -7,7 +9,9 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { ProcessStepFieldInputDto } from './process-step-field-input.dto';
 
 export class ProcessStepInputDto {
   @ApiProperty({ example: 'Confirm patient reference', maxLength: 120 })
@@ -27,4 +31,15 @@ export class ProcessStepInputDto {
   @IsInt()
   @Min(1)
   order!: number;
+
+  @ApiPropertyOptional({
+    type: [ProcessStepFieldInputDto],
+    description:
+      'Optional labelled text values a clinician can record at this step; all values remain optional at run time',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProcessStepFieldInputDto)
+  fields?: ProcessStepFieldInputDto[];
 }

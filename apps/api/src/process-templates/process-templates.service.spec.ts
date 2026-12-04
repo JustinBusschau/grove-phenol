@@ -88,7 +88,10 @@ describe('ProcessTemplatesService', () => {
           medication: {
             select: { id: true, name: true, concentration: true, unit: true },
           },
-          steps: { orderBy: { order: 'asc' } },
+          steps: {
+            orderBy: { order: 'asc' },
+            include: { fields: { orderBy: { order: 'asc' } } },
+          },
         },
         orderBy: [{ name: 'asc' }, { version: 'desc' }],
       });
@@ -175,7 +178,10 @@ describe('ProcessTemplatesService', () => {
           medication: {
             select: { id: true, name: true, concentration: true, unit: true },
           },
-          steps: { orderBy: { order: 'asc' } },
+          steps: {
+            orderBy: { order: 'asc' },
+            include: { fields: { orderBy: { order: 'asc' } } },
+          },
         },
       });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
@@ -195,6 +201,83 @@ describe('ProcessTemplatesService', () => {
           userAgent: audit.userAgent,
         },
       });
+    });
+
+    it('copies recordable field labels onto each template step', async () => {
+      const data = {
+        name: 'Observation process',
+        steps: [
+          { title: 'Confirm patient reference', order: 1 },
+          {
+            title: 'Record baseline observations',
+            order: 2,
+            fields: [
+              { label: 'Temperature', order: 1 },
+              { label: 'Blood pressure', order: 2 },
+              { label: 'Weight', order: 3 },
+              { label: 'Height', order: 4 },
+            ],
+          },
+        ],
+      };
+
+      prismaMocks.processTemplate.findFirst.mockResolvedValue(null);
+      prismaMocks.processTemplate.create.mockResolvedValue({
+        id: 'template-2',
+        name: 'Observation process',
+        version: 1,
+        isActive: true,
+      });
+
+      await service.create(data, admin, audit);
+
+      expect(prismaMocks.processTemplate.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            steps: {
+              create: [
+                { title: 'Confirm patient reference', order: 1 },
+                {
+                  title: 'Record baseline observations',
+                  order: 2,
+                  fields: {
+                    create: [
+                      { label: 'Temperature', order: 1 },
+                      { label: 'Blood pressure', order: 2 },
+                      { label: 'Weight', order: 3 },
+                      { label: 'Height', order: 4 },
+                    ],
+                  },
+                },
+              ],
+            },
+          }),
+        })
+      );
+    });
+
+    it('rejects duplicate field order numbers before writing', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Observation process',
+            steps: [
+              {
+                title: 'Record baseline observations',
+                order: 1,
+                fields: [
+                  { label: 'Temperature', order: 1 },
+                  { label: 'Blood pressure', order: 1 },
+                ],
+              },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prismaMocks.$transaction).not.toHaveBeenCalled();
     });
 
     it('rejects duplicate step order numbers before writing', async () => {
@@ -300,7 +383,10 @@ describe('ProcessTemplatesService', () => {
           medication: {
             select: { id: true, name: true, concentration: true, unit: true },
           },
-          steps: { orderBy: { order: 'asc' } },
+          steps: {
+            orderBy: { order: 'asc' },
+            include: { fields: { orderBy: { order: 'asc' } } },
+          },
         },
       });
       expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({

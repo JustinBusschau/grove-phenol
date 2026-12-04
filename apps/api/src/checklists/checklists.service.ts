@@ -67,6 +67,7 @@ const runInclude = {
   },
   steps: {
     orderBy: { order: 'asc' as const },
+    include: { fields: { orderBy: { order: 'asc' as const } } },
   },
   vialSelections: {
     orderBy: { administeredAt: 'asc' as const },
@@ -123,7 +124,12 @@ export class ChecklistsService {
 
     const template = await this.prisma.processTemplate.findUnique({
       where: { id: data.templateId },
-      include: { steps: { orderBy: { order: 'asc' } } },
+      include: {
+        steps: {
+          orderBy: { order: 'asc' },
+          include: { fields: { orderBy: { order: 'asc' } } },
+        },
+      },
     });
     if (!template || !template.isActive) {
       throw new NotFoundException(
@@ -150,6 +156,16 @@ export class ChecklistsService {
               title: step.title,
               description: step.description,
               order: step.order,
+              ...((step.fields ?? []).length > 0
+                ? {
+                    fields: {
+                      create: step.fields.map((field) => ({
+                        label: field.label,
+                        order: field.order,
+                      })),
+                    },
+                  }
+                : {}),
             })),
           },
         },
@@ -229,7 +245,8 @@ export class ChecklistsService {
     stepId: string,
     actor: AuthenticatedUser,
     audit: AuditContext,
-    notes?: string
+    notes?: string,
+    fieldValues?: Array<{ fieldId: string; value: string }>
   ) {
     return this.prisma.$transaction(async (tx) => {
       const checklist = await this.loadActionableChecklist(
@@ -245,7 +262,11 @@ export class ChecklistsService {
 
       const step = await tx.checklistRunStep.findFirst({
         where: { id: stepId, runId: checklistId },
-        select: { id: true, isCompleted: true },
+        select: {
+          id: true,
+          isCompleted: true,
+          fields: { select: { id: true } },
+        },
       });
       if (!step) {
         throw new NotFoundException(
@@ -255,6 +276,11 @@ export class ChecklistsService {
       if (step.isCompleted) {
         throw new ConflictException(`Step ${stepId} is already completed`);
       }
+
+      const normalizedFieldValues = this.normalizeFieldValues(
+        (step.fields ?? []).map((field) => field.id),
+        fieldValues
+      );
 
       const result = await tx.checklistRunStep.updateMany({
         where: { id: stepId, runId: checklistId, isCompleted: false },
@@ -267,8 +293,16 @@ export class ChecklistsService {
       });
       this.assertSingleUpdate(result.count, 'step', stepId);
 
+      for (const fieldValue of normalizedFieldValues) {
+        await tx.checklistRunStepField.update({
+          where: { id: fieldValue.fieldId },
+          data: { value: fieldValue.value },
+        });
+      }
+
       const updated = await tx.checklistRunStep.findUniqueOrThrow({
         where: { id: stepId },
+        include: { fields: { orderBy: { order: 'asc' } } },
       });
 
       await this.createAuditEvent(
@@ -541,6 +575,38 @@ export class ChecklistsService {
         `Cannot change checklist from ${from} to ${to}`
       );
     }
+  }
+
+  private normalizeFieldValues(
+    allowedFieldIds: string[],
+    fieldValues?: Array<{ fieldId: string; value: string }>
+  ): Array<{ fieldId: string; value: string }> {
+    if (!fieldValues || fieldValues.length === 0) {
+      return [];
+    }
+
+    const allowed = new Set(allowedFieldIds);
+    const seen = new Set<string>();
+    const normalized: Array<{ fieldId: string; value: string }> = [];
+
+    for (const fieldValue of fieldValues) {
+      if (!allowed.has(fieldValue.fieldId)) {
+        throw new BadRequestException(
+          `Field ${fieldValue.fieldId} was not defined for this step`
+        );
+      }
+      if (seen.has(fieldValue.fieldId)) {
+        throw new BadRequestException(
+          `Field ${fieldValue.fieldId} can only be recorded once`
+        );
+      }
+      seen.add(fieldValue.fieldId);
+
+      const value = fieldValue.value.trim();
+      normalized.push({ fieldId: fieldValue.fieldId, value });
+    }
+
+    return normalized;
   }
 
   private assertSingleUpdate(

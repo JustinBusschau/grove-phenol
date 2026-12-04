@@ -9,6 +9,7 @@ import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
 import { PrismaService } from '../common/prisma/prisma.module';
 import { CreateProcessTemplateDto } from './dto/create-process-template.dto';
+import { ProcessStepInputDto } from './dto/process-step-input.dto';
 import { ProcessTemplateQueryDto } from './dto/process-template-query.dto';
 import { UpdateProcessTemplateDto } from './dto/update-process-template.dto';
 
@@ -21,6 +22,16 @@ interface AuditEventData {
   oldValues?: unknown;
 }
 
+const templateInclude = {
+  medication: {
+    select: { id: true, name: true, concentration: true, unit: true },
+  },
+  steps: {
+    orderBy: { order: 'asc' as const },
+    include: { fields: { orderBy: { order: 'asc' as const } } },
+  },
+} satisfies Prisma.ProcessTemplateInclude;
+
 @Injectable()
 export class ProcessTemplatesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -30,12 +41,7 @@ export class ProcessTemplatesService {
 
     return this.prisma.processTemplate.findMany({
       where: { isActive: status === 'ACTIVE' },
-      include: {
-        medication: {
-          select: { id: true, name: true, concentration: true, unit: true },
-        },
-        steps: { orderBy: { order: 'asc' } },
-      },
+      include: templateInclude,
       orderBy: [{ name: 'asc' }, { version: 'desc' }],
     });
   }
@@ -43,12 +49,7 @@ export class ProcessTemplatesService {
   async findById(id: string) {
     const template = await this.prisma.processTemplate.findUnique({
       where: { id },
-      include: {
-        medication: {
-          select: { id: true, name: true, concentration: true, unit: true },
-        },
-        steps: { orderBy: { order: 'asc' } },
-      },
+      include: templateInclude,
     });
     if (!template) {
       throw new NotFoundException(`Process template ${id} was not found`);
@@ -62,6 +63,7 @@ export class ProcessTemplatesService {
     audit: AuditContext
   ) {
     this.ensureUniqueStepOrders(data.steps);
+    this.ensureUniqueFieldOrders(data.steps);
     const medicationId = data.medicationId?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
@@ -97,19 +99,10 @@ export class ProcessTemplatesService {
           version,
           isActive: true,
           steps: {
-            create: data.steps.map((step) => ({
-              title: step.title,
-              description: step.description,
-              order: step.order,
-            })),
+            create: data.steps.map((step) => this.toStepCreate(step)),
           },
         },
-        include: {
-          medication: {
-            select: { id: true, name: true, concentration: true, unit: true },
-          },
-          steps: { orderBy: { order: 'asc' } },
-        },
+        include: templateInclude,
       });
 
       await this.createAuditEvent(
@@ -141,6 +134,7 @@ export class ProcessTemplatesService {
     audit: AuditContext
   ) {
     this.ensureUniqueStepOrders(data.steps);
+    this.ensureUniqueFieldOrders(data.steps);
     const medicationId = data.medicationId?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
@@ -192,19 +186,10 @@ export class ProcessTemplatesService {
           version,
           isActive: true,
           steps: {
-            create: data.steps.map((step) => ({
-              title: step.title,
-              description: step.description,
-              order: step.order,
-            })),
+            create: data.steps.map((step) => this.toStepCreate(step)),
           },
         },
-        include: {
-          medication: {
-            select: { id: true, name: true, concentration: true, unit: true },
-          },
-          steps: { orderBy: { order: 'asc' } },
-        },
+        include: templateInclude,
       });
 
       await this.createAuditEvent(
@@ -315,6 +300,37 @@ export class ProcessTemplatesService {
     if (new Set(orders).size !== orders.length) {
       throw new BadRequestException('Step orders must be unique');
     }
+  }
+
+  private ensureUniqueFieldOrders(
+    steps: Array<{ order: number; fields?: Array<{ order: number }> }>
+  ) {
+    for (const step of steps) {
+      const orders = (step.fields ?? []).map((field) => field.order);
+      if (new Set(orders).size !== orders.length) {
+        throw new BadRequestException(
+          `Recordable field orders must be unique within step ${step.order}`
+        );
+      }
+    }
+  }
+
+  private toStepCreate(step: ProcessStepInputDto) {
+    return {
+      title: step.title,
+      description: step.description,
+      order: step.order,
+      ...(step.fields && step.fields.length > 0
+        ? {
+            fields: {
+              create: step.fields.map((field) => ({
+                label: field.label,
+                order: field.order,
+              })),
+            },
+          }
+        : {}),
+    };
   }
 
   private async createAuditEvent(

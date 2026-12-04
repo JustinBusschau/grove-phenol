@@ -32,6 +32,9 @@ interface PrismaMocks {
     findUniqueOrThrow: jest.Mock;
     updateMany: jest.Mock;
   };
+  checklistRunStepField: {
+    update: jest.Mock;
+  };
   medicationStockVial: {
     findFirst: jest.Mock;
     updateMany: jest.Mock;
@@ -85,6 +88,9 @@ describe('ChecklistsService', () => {
         count: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         updateMany: jest.fn(),
+      },
+      checklistRunStepField: {
+        update: jest.fn(),
       },
       medicationStockVial: {
         findFirst: jest.fn(),
@@ -277,6 +283,70 @@ describe('ChecklistsService', () => {
       expectOneTransaction();
     });
 
+    it('copies recordable fields from template steps onto the run', async () => {
+      prismaMocks.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        reference: 'PT-ABC123',
+        status: 'ACTIVE',
+      });
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        version: 1,
+        isActive: true,
+        steps: [
+          {
+            title: 'Confirm patient reference',
+            description: null,
+            order: 1,
+            fields: [],
+          },
+          {
+            title: 'Record baseline observations',
+            description: null,
+            order: 2,
+            fields: [
+              { label: 'Temperature', order: 1 },
+              { label: 'Blood pressure', order: 2 },
+            ],
+          },
+        ],
+      });
+      prismaMocks.checklistRun.create.mockResolvedValue({ id: 'run-1' });
+
+      await service.create(
+        { patientId: 'patient-1', templateId: 'template-1' },
+        clinician,
+        audit
+      );
+
+      expect(prismaMocks.checklistRun.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            steps: {
+              create: [
+                {
+                  title: 'Confirm patient reference',
+                  description: null,
+                  order: 1,
+                },
+                {
+                  title: 'Record baseline observations',
+                  description: null,
+                  order: 2,
+                  fields: {
+                    create: [
+                      { label: 'Temperature', order: 1 },
+                      { label: 'Blood pressure', order: 2 },
+                    ],
+                  },
+                },
+              ],
+            },
+          }),
+        })
+      );
+    });
+
     it.each([
       ['missing', null],
       [
@@ -450,6 +520,7 @@ describe('ChecklistsService', () => {
       prismaMocks.checklistRunStep.findFirst.mockResolvedValue({
         id: 'step-1',
         isCompleted: false,
+        fields: [],
       });
       prismaMocks.checklistRunStep.updateMany.mockResolvedValue({ count: 1 });
       prismaMocks.checklistRunStep.findUniqueOrThrow.mockResolvedValue({
@@ -457,6 +528,7 @@ describe('ChecklistsService', () => {
         isCompleted: true,
         completedAt,
         completedBy: clinician.id,
+        fields: [],
       });
 
       await expect(
@@ -472,6 +544,7 @@ describe('ChecklistsService', () => {
         isCompleted: true,
         completedAt,
         completedBy: clinician.id,
+        fields: [],
       });
 
       expect(prismaMocks.checklistRunStep.updateMany).toHaveBeenCalledWith({
@@ -502,6 +575,72 @@ describe('ChecklistsService', () => {
         },
       });
       expectOneTransaction();
+    });
+
+    it('records optional field values when completing a step', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunStep.findFirst.mockResolvedValue({
+        id: 'step-1',
+        isCompleted: false,
+        fields: [{ id: 'field-1' }, { id: 'field-2' }],
+      });
+      prismaMocks.checklistRunStep.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.checklistRunStep.findUniqueOrThrow.mockResolvedValue({
+        id: 'step-1',
+        isCompleted: true,
+        fields: [],
+      });
+
+      await service.completeStep(
+        'checklist-1',
+        'step-1',
+        clinician,
+        audit,
+        undefined,
+        [
+          { fieldId: 'field-1', value: ' 37.2 C ' },
+          { fieldId: 'field-2', value: '  ' },
+        ]
+      );
+
+      expect(prismaMocks.checklistRunStepField.update).toHaveBeenCalledWith({
+        where: { id: 'field-1' },
+        data: { value: '37.2 C' },
+      });
+      expect(prismaMocks.checklistRunStepField.update).toHaveBeenCalledWith({
+        where: { id: 'field-2' },
+        data: { value: '' },
+      });
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({
+            fieldValues: expect.anything(),
+          }),
+        }),
+      });
+    });
+
+    it('refuses a recorded field that is not on the step', async () => {
+      setChecklistState(ChecklistStatus.ACTIVE);
+      prismaMocks.checklistRunStep.findFirst.mockResolvedValue({
+        id: 'step-1',
+        isCompleted: false,
+        fields: [{ id: 'field-1' }],
+      });
+
+      await expect(
+        service.completeStep(
+          'checklist-1',
+          'step-1',
+          clinician,
+          audit,
+          undefined,
+          [{ fieldId: 'field-2', value: '37.2 C' }]
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prismaMocks.checklistRunStep.updateMany).not.toHaveBeenCalled();
+      expect(prismaMocks.checklistRunStepField.update).not.toHaveBeenCalled();
     });
 
     it('refuses a step that belongs to another run', async () => {

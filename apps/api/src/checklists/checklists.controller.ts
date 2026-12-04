@@ -111,7 +111,8 @@ export class ChecklistsController {
       stepId,
       req.user,
       audit,
-      data.notes
+      data.notes,
+      data.fieldValues
     );
   }
 

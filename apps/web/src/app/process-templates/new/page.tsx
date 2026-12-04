@@ -16,9 +16,15 @@ interface StepRow {
   title: string;
   description: string;
   order: string;
+  fields: string[];
 }
 
-const emptyStep: StepRow = { title: '', description: '', order: '1' };
+const emptyStep: StepRow = {
+  title: '',
+  description: '',
+  order: '1',
+  fields: [],
+};
 
 export default function NewProcessTemplatePage() {
   const [name, setName] = useState('');
@@ -72,6 +78,46 @@ export default function NewProcessTemplatePage() {
     );
   };
 
+  const updateStepField = (
+    stepIndex: number,
+    fieldIndex: number,
+    label: string
+  ) => {
+    setSteps((current) =>
+      current.map((step, i) =>
+        i === stepIndex
+          ? {
+              ...step,
+              fields: step.fields.map((field, j) =>
+                j === fieldIndex ? label : field
+              ),
+            }
+          : step
+      )
+    );
+  };
+
+  const addStepField = (stepIndex: number) => {
+    setSteps((current) =>
+      current.map((step, i) =>
+        i === stepIndex ? { ...step, fields: [...step.fields, ''] } : step
+      )
+    );
+  };
+
+  const removeStepField = (stepIndex: number, fieldIndex: number) => {
+    setSteps((current) =>
+      current.map((step, i) =>
+        i === stepIndex
+          ? {
+              ...step,
+              fields: step.fields.filter((_, j) => j !== fieldIndex),
+            }
+          : step
+      )
+    );
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError('');
@@ -90,13 +136,26 @@ export default function NewProcessTemplatePage() {
       return;
     }
 
-    const orderedSteps = steps.map((step, index) => ({
-      title: step.title.trim(),
-      ...(step.description.trim()
-        ? { description: step.description.trim() }
-        : {}),
-      order: step.order.trim() === '' ? index + 1 : Number(step.order),
-    }));
+    const orderedSteps = steps.map((step, index) => {
+      const fields = step.fields
+        .map((label) => label.trim())
+        .filter((label) => label.length > 0);
+      return {
+        title: step.title.trim(),
+        ...(step.description.trim()
+          ? { description: step.description.trim() }
+          : {}),
+        order: step.order.trim() === '' ? index + 1 : Number(step.order),
+        ...(fields.length > 0
+          ? {
+              fields: fields.map((label, fieldIndex) => ({
+                label,
+                order: fieldIndex + 1,
+              })),
+            }
+          : {}),
+      };
+    });
 
     setSubmitting(true);
     try {
@@ -243,6 +302,57 @@ export default function NewProcessTemplatePage() {
                         updateStep(index, { order: event.target.value })
                       }
                     />
+                  </div>
+                  <div className="form-group">
+                    <span className="form-label">
+                      Step {index + 1} recordable fields
+                    </span>
+                    <p className="text-muted mb-0">
+                      Optional text values the clinician can record for this
+                      step. Leave the list empty if nothing needs recording.
+                    </p>
+                    {step.fields.map((fieldLabel, fieldIndex) => (
+                      <div
+                        key={fieldIndex}
+                        style={{
+                          display: 'flex',
+                          gap: 'var(--spacing-sm)',
+                          alignItems: 'center',
+                          marginBottom: 'var(--spacing-xs)',
+                        }}
+                      >
+                        <input
+                          className="form-input"
+                          aria-label={`Step ${index + 1} recordable field ${
+                            fieldIndex + 1
+                          }`}
+                          placeholder="e.g. Temperature"
+                          value={fieldLabel}
+                          maxLength={80}
+                          onChange={(event) =>
+                            updateStepField(
+                              index,
+                              fieldIndex,
+                              event.target.value
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => removeStepField(index, fieldIndex)}
+                        >
+                          Remove field
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => addStepField(index)}
+                    >
+                      Add recordable field
+                    </button>
                   </div>
                   {steps.length > 1 && (
                     <button

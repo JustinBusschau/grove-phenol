@@ -59,11 +59,18 @@ export interface Medication extends MedicationOption {
   _count?: { processTemplates: number };
 }
 
+export interface ProcessStepFieldTemplate {
+  id: string;
+  label: string;
+  order: number;
+}
+
 export interface ProcessStepTemplate {
   id: string;
   title: string;
   description?: string;
   order: number;
+  fields?: ProcessStepFieldTemplate[];
 }
 
 export interface ProcessTemplate {
@@ -76,6 +83,13 @@ export interface ProcessTemplate {
   steps: ProcessStepTemplate[];
 }
 
+export interface ChecklistRunStepField {
+  id: string;
+  label: string;
+  order: number;
+  value?: string | null;
+}
+
 export interface ChecklistRunStep {
   id: string;
   title: string;
@@ -84,6 +98,7 @@ export interface ChecklistRunStep {
   isCompleted: boolean;
   completedAt?: string | null;
   notes?: string | null;
+  fields?: ChecklistRunStepField[];
 }
 
 export interface ChecklistAuditEvent {

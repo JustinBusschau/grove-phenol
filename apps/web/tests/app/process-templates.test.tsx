@@ -84,6 +84,10 @@ const template = {
       id: 'step-1',
       title: 'Confirm patient reference',
       order: 1,
+      fields: [
+        { id: 'field-1', label: 'Temperature', order: 1 },
+        { id: 'field-2', label: 'Blood pressure', order: 2 },
+      ],
     },
   ],
 };
@@ -291,6 +295,9 @@ describe('process template pages', () => {
       expect(
         screen.getByText(/saving creates a new active version/i)
       ).toBeInTheDocument();
+      expect(screen.getByLabelText(/step 1 recordable field 1/i)).toHaveValue(
+        'Temperature'
+      );
 
       fireEvent.change(
         screen.getByLabelText(/template description \(optional\)/i),
@@ -313,7 +320,14 @@ describe('process template pages', () => {
               description: null,
               medicationId: null,
               steps: [
-                { title: 'Confirm patient reference', order: 1 },
+                {
+                  title: 'Confirm patient reference',
+                  order: 1,
+                  fields: [
+                    { label: 'Temperature', order: 1 },
+                    { label: 'Blood pressure', order: 2 },
+                  ],
+                },
                 { title: 'Record batch', order: 2 },
               ],
             },
@@ -431,6 +445,52 @@ describe('process template pages', () => {
         })
       );
       expect(mockPush).toHaveBeenCalledWith('/process-templates');
+    });
+
+    it('posts optional recordable fields declared on a step', async () => {
+      render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Observation process' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Record baseline observations' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add recordable field/i })
+      );
+      fireEvent.change(screen.getByLabelText(/step 1 recordable field 1/i), {
+        target: { value: 'Temperature' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add recordable field/i })
+      );
+      fireEvent.change(screen.getByLabelText(/step 1 recordable field 2/i), {
+        target: { value: 'Blood pressure' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith('/process-templates', {
+          method: 'POST',
+          body: {
+            name: 'Observation process',
+            steps: [
+              {
+                title: 'Record baseline observations',
+                order: 1,
+                fields: [
+                  { label: 'Temperature', order: 1 },
+                  { label: 'Blood pressure', order: 2 },
+                ],
+              },
+            ],
+          },
+        })
+      );
     });
 
     it('validates missing names and steps before posting', async () => {

@@ -60,7 +60,7 @@ describe('ChecklistsController', () => {
     await controller.completeStep(
       'checklist-1',
       'step-1',
-      { notes: 'done' },
+      { notes: 'done', fieldValues: [{ fieldId: 'field-1', value: '37.2 C' }] },
       request as never,
       audit
     );
@@ -82,7 +82,8 @@ describe('ChecklistsController', () => {
       'step-1',
       actor,
       audit,
-      'done'
+      'done',
+      [{ fieldId: 'field-1', value: '37.2 C' }]
     );
     expect(service.completeChecklist).toHaveBeenCalledWith(
       'checklist-1',
