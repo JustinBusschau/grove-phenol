@@ -59,12 +59,16 @@ export interface Medication extends MedicationOption {
   _count?: { processTemplates: number };
 }
 
+export type ConsumableTrackingMode = 'DISCRETE' | 'CONTINUOUS';
+
 export interface Consumable {
   id: string;
   name: string;
   description?: string | null;
   stockCount: number;
   isActive: boolean;
+  trackingMode: ConsumableTrackingMode;
+  isInUse: boolean;
 }
 
 export interface ProcessTemplateConsumable {
@@ -82,6 +86,13 @@ export interface ChecklistRunConsumable {
   plannedQuantity: number;
   extraQuantity: number;
   order: number;
+  trackingMode: ConsumableTrackingMode;
+  enoughForAnotherTreatment?: boolean | null;
+  unitConsumed?: boolean;
+  consumable?: Pick<
+    Consumable,
+    'id' | 'stockCount' | 'isInUse' | 'trackingMode' | 'isActive'
+  >;
 }
 
 export interface ProcessStepFieldTemplate {

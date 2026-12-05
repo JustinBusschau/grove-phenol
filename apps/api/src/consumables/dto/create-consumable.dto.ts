@@ -1,5 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ConsumableTrackingMode } from '@prisma/client';
 import {
+  IsBoolean,
+  IsEnum,
   IsInt,
   IsOptional,
   IsString,
@@ -25,4 +28,18 @@ export class CreateConsumableDto {
   @IsInt()
   @Min(0)
   stockCount!: number;
+
+  @ApiPropertyOptional({ enum: ConsumableTrackingMode, default: 'DISCRETE' })
+  @IsOptional()
+  @IsEnum(ConsumableTrackingMode)
+  trackingMode?: ConsumableTrackingMode;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'For continuous supplies, whether one unit is currently open/in use',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isInUse?: boolean;
 }

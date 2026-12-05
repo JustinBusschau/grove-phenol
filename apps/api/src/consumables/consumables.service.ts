@@ -62,6 +62,8 @@ export class ConsumablesService {
           name: data.name,
           description: data.description,
           stockCount: data.stockCount,
+          trackingMode: data.trackingMode ?? 'DISCRETE',
+          isInUse: data.isInUse ?? false,
         },
       });
 
@@ -77,6 +79,8 @@ export class ConsumablesService {
             name: consumable.name,
             stockCount: consumable.stockCount,
             isActive: consumable.isActive,
+            trackingMode: consumable.trackingMode,
+            isInUse: consumable.isInUse,
           },
         },
         audit
@@ -117,6 +121,8 @@ export class ConsumablesService {
               ? data.description
               : existing.description,
           stockCount: data.stockCount ?? existing.stockCount,
+          trackingMode: data.trackingMode ?? existing.trackingMode,
+          isInUse: data.isInUse ?? existing.isInUse,
         },
       });
 
@@ -132,12 +138,16 @@ export class ConsumablesService {
             description: existing.description,
             stockCount: existing.stockCount,
             isActive: existing.isActive,
+            trackingMode: existing.trackingMode,
+            isInUse: existing.isInUse,
           },
           newValues: {
             name: consumable.name,
             description: consumable.description,
             stockCount: consumable.stockCount,
             isActive: consumable.isActive,
+            trackingMode: consumable.trackingMode,
+            isInUse: consumable.isInUse,
           },
         },
         audit
@@ -161,7 +171,10 @@ export class ConsumablesService {
 
       const consumable = await tx.consumable.update({
         where: { id },
-        data: { stockCount: data.stockCount },
+        data: {
+          stockCount: data.stockCount,
+          ...(data.isInUse !== undefined ? { isInUse: data.isInUse } : {}),
+        },
       });
 
       await this.createAuditEvent(
@@ -171,8 +184,14 @@ export class ConsumablesService {
           action: 'ADJUST_CONSUMABLE_STOCK',
           resourceType: 'Consumable',
           resourceId: id,
-          oldValues: { stockCount: existing.stockCount },
-          newValues: { stockCount: consumable.stockCount },
+          oldValues: {
+            stockCount: existing.stockCount,
+            isInUse: existing.isInUse,
+          },
+          newValues: {
+            stockCount: consumable.stockCount,
+            isInUse: consumable.isInUse,
+          },
         },
         audit
       );

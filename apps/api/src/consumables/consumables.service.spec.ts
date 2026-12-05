@@ -91,6 +91,8 @@ describe('ConsumablesService', () => {
       description: 'Single-use wipe',
       stockCount: 100,
       isActive: true,
+      trackingMode: 'DISCRETE',
+      isInUse: false,
     };
     prismaMocks.consumable.findUnique.mockResolvedValue(null);
     prismaMocks.consumable.create.mockResolvedValue(consumable);
@@ -112,6 +114,8 @@ describe('ConsumablesService', () => {
         name: 'Alcohol swab',
         description: 'Single-use wipe',
         stockCount: 100,
+        trackingMode: 'DISCRETE',
+        isInUse: false,
       },
     });
     expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
@@ -125,6 +129,8 @@ describe('ConsumablesService', () => {
           name: 'Alcohol swab',
           stockCount: 100,
           isActive: true,
+          trackingMode: 'DISCRETE',
+          isInUse: false,
         },
         ipAddress: audit.ipAddress,
         userAgent: audit.userAgent,

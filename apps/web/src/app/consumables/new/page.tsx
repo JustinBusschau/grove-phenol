@@ -15,6 +15,10 @@ export default function NewConsumablePage() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [stockCount, setStockCount] = useState('0');
+  const [trackingMode, setTrackingMode] = useState<'DISCRETE' | 'CONTINUOUS'>(
+    'DISCRETE'
+  );
+  const [isInUse, setIsInUse] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -60,6 +64,8 @@ export default function NewConsumablePage() {
           name: name.trim(),
           ...(description.trim() ? { description: description.trim() } : {}),
           stockCount: parsedStock,
+          trackingMode,
+          ...(trackingMode === 'CONTINUOUS' ? { isInUse } : {}),
         },
       });
       push('/consumables');
@@ -129,8 +135,32 @@ export default function NewConsumablePage() {
             </div>
 
             <div className="form-group">
+              <label className="form-label" htmlFor="trackingMode">
+                Tracking type
+              </label>
+              <select
+                id="trackingMode"
+                className="form-input"
+                value={trackingMode}
+                onChange={(event) =>
+                  setTrackingMode(
+                    event.target.value as 'DISCRETE' | 'CONTINUOUS'
+                  )
+                }
+                disabled={submitting}
+              >
+                <option value="DISCRETE">Discrete (counted per treatment)</option>
+                <option value="CONTINUOUS">
+                  Continuous supply (cream/tape - in use until depleted)
+                </option>
+              </select>
+            </div>
+
+            <div className="form-group">
               <label className="form-label" htmlFor="stockCount">
-                Starting stock count
+                {trackingMode === 'CONTINUOUS'
+                  ? 'Total units on hand (including any in-use unit)'
+                  : 'Starting stock count'}
               </label>
               <input
                 id="stockCount"
@@ -143,6 +173,21 @@ export default function NewConsumablePage() {
                 required
               />
             </div>
+
+            {trackingMode === 'CONTINUOUS' && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="isInUse">
+                  <input
+                    id="isInUse"
+                    type="checkbox"
+                    checked={isInUse}
+                    onChange={(event) => setIsInUse(event.target.checked)}
+                    disabled={submitting}
+                  />{' '}
+                  One unit is currently in use
+                </label>
+              </div>
+            )}
 
             <button
               type="submit"

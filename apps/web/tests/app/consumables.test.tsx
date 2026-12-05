@@ -70,6 +70,8 @@ const consumable = {
   description: 'Single-use wipe',
   stockCount: 100,
   isActive: true,
+  trackingMode: 'DISCRETE',
+  isInUse: false,
 };
 
 describe('consumables pages', () => {
@@ -190,6 +192,7 @@ describe('consumables pages', () => {
           name: 'Needle',
           description: '25G needle',
           stockCount: 40,
+          trackingMode: 'DISCRETE',
         },
       })
     );
@@ -266,6 +269,8 @@ describe('consumables pages', () => {
           name: 'Alcohol wipe',
           description: 'Single-use wipe',
           stockCount: 90,
+          trackingMode: 'DISCRETE',
+          isInUse: false,
         },
       })
     );

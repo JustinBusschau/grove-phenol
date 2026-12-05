@@ -24,6 +24,10 @@ function EditConsumable() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [stockCount, setStockCount] = useState('0');
+  const [trackingMode, setTrackingMode] = useState<'DISCRETE' | 'CONTINUOUS'>(
+    'DISCRETE'
+  );
+  const [isInUse, setIsInUse] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
@@ -41,6 +45,8 @@ function EditConsumable() {
       setName(data.name);
       setDescription(data.description ?? '');
       setStockCount(String(data.stockCount));
+      setTrackingMode(data.trackingMode ?? 'DISCRETE');
+      setIsInUse(data.isInUse ?? false);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
@@ -102,6 +108,8 @@ function EditConsumable() {
           name: name.trim(),
           description: description.trim() || null,
           stockCount: parsedStock,
+          trackingMode,
+          isInUse: trackingMode === 'CONTINUOUS' ? isInUse : false,
         },
       });
       push('/consumables');
@@ -174,8 +182,32 @@ function EditConsumable() {
             </div>
 
             <div className="form-group">
+              <label className="form-label" htmlFor="trackingMode">
+                Tracking type
+              </label>
+              <select
+                id="trackingMode"
+                className="form-input"
+                value={trackingMode}
+                onChange={(event) =>
+                  setTrackingMode(
+                    event.target.value as 'DISCRETE' | 'CONTINUOUS'
+                  )
+                }
+                disabled={submitting}
+              >
+                <option value="DISCRETE">Discrete (counted per treatment)</option>
+                <option value="CONTINUOUS">
+                  Continuous supply (cream/tape - in use until depleted)
+                </option>
+              </select>
+            </div>
+
+            <div className="form-group">
               <label className="form-label" htmlFor="stockCount">
-                Stock count
+                {trackingMode === 'CONTINUOUS'
+                  ? 'Total units on hand (including any in-use unit)'
+                  : 'Stock count'}
               </label>
               <input
                 id="stockCount"
@@ -188,6 +220,21 @@ function EditConsumable() {
                 required
               />
             </div>
+
+            {trackingMode === 'CONTINUOUS' && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="isInUse">
+                  <input
+                    id="isInUse"
+                    type="checkbox"
+                    checked={isInUse}
+                    onChange={(event) => setIsInUse(event.target.checked)}
+                    disabled={submitting}
+                  />{' '}
+                  One unit is currently in use
+                </label>
+              </div>
+            )}
 
             <button
               type="submit"

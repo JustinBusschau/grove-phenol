@@ -55,7 +55,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 - Compose files live at the repository root. `scripts/setup.sh` uses `docker compose -f docker-compose.dev.yml`; ignore any older self-hosted EC2 instructions that still mention `cd infra/docker`.
 - `docker-compose.dev.yml` mounts `./scripts/init-db.sql` for database bootstrap. If a local `.env` still contains an example `JWT_SECRET`, rotate it before starting the API; `scripts/setup.sh` now does this automatically.
 - The seed now hashes its local bootstrap passwords and requires `BOOTSTRAP_*` values in production. `pnpm --filter @phenol/api scripts:hash-passwords` remains for converting older plaintext records.
-- `.gitignore` ignores `prisma/migrations/`, so new Prisma migrations will not be staged normally. The local patient/process-template/checklist-run split migration must be handled deliberately before any deployment relies on it.
+- `.gitignore` contains `prisma/migrations/`, but that pattern is anchored to the repository root and does **not** ignore `apps/api/prisma/migrations`. Schema-changing migrations must be created and committed so production can be updated; do not assume they are ignored.
 - `apps/web/tsconfig.tsbuildinfo` is tracked and is rewritten by `pnpm typecheck`; do not include incidental changes to it in unrelated work.
 - The users endpoint is a stub. Check for an existing implementation before assuming full behaviour.
 

@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsBoolean, IsInt, IsOptional, Min } from 'class-validator';
 
 export class AdjustConsumableStockDto {
   @ApiProperty({
@@ -10,4 +10,13 @@ export class AdjustConsumableStockDto {
   @IsInt()
   @Min(0)
   stockCount!: number;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'For continuous supplies, whether one unit is currently open/in use',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isInUse?: boolean;
 }

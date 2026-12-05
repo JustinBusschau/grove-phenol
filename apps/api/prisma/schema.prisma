@@ -263,14 +263,21 @@ model ChecklistRunStepField {
   @@map("checklist_run_step_fields")
 }
 
+enum ConsumableTrackingMode {
+  DISCRETE
+  CONTINUOUS
+}
+
 model Consumable {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  description String?
-  stockCount  Int      @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String                 @id @default(cuid())
+  name         String                 @unique
+  description  String?
+  stockCount   Int                    @default(0)
+  isActive     Boolean                @default(true)
+  trackingMode ConsumableTrackingMode @default(DISCRETE)
+  isInUse      Boolean                @default(false)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
 
   // Relations
   templateItems ProcessTemplateConsumable[]
@@ -302,15 +309,18 @@ model ProcessTemplateConsumable {
 // deducted on start and restored on cancellation; extra quantities are
 // deducted when the clinician records the end-of-run over-use check.
 model ChecklistRunConsumable {
-  id              String   @id @default(cuid())
-  runId           String
-  consumableId    String
-  name            String
-  plannedQuantity Int
-  extraQuantity   Int      @default(0)
-  order           Int
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                       String                 @id @default(cuid())
+  runId                    String
+  consumableId             String
+  name                     String
+  plannedQuantity          Int
+  extraQuantity            Int                    @default(0)
+  order                    Int
+  trackingMode             ConsumableTrackingMode @default(DISCRETE)
+  enoughForAnotherTreatment Boolean?
+  unitConsumed             Boolean                @default(false)
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
 
   // Relations
   run        ChecklistRun @relation(fields: [runId], references: [id], onDelete: Cascade)

@@ -74,6 +74,8 @@ const consumables = [
     description: 'Single-use wipe',
     stockCount: 100,
     isActive: true,
+    trackingMode: 'DISCRETE',
+    isInUse: false,
   },
   {
     id: 'consumable-2',
@@ -81,6 +83,8 @@ const consumables = [
     description: null,
     stockCount: 40,
     isActive: true,
+    trackingMode: 'DISCRETE',
+    isInUse: false,
   },
 ];
 

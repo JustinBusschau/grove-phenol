@@ -15,6 +15,7 @@ import { Consumable } from '../../lib/checklists';
 export default function ConsumablesPage() {
   const [consumables, setConsumables] = useState<Consumable[]>([]);
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
+  const [inUseDrafts, setInUseDrafts] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -34,6 +35,11 @@ export default function ConsumablesPage() {
             consumable.id,
             String(consumable.stockCount),
           ])
+        )
+      );
+      setInUseDrafts(
+        Object.fromEntries(
+          data.map((consumable) => [consumable.id, consumable.isInUse ?? false])
         )
       );
     } catch (error) {
@@ -78,7 +84,15 @@ export default function ConsumablesPage() {
     try {
       await apiRequest(
         `/consumables/${encodeURIComponent(consumable.id)}/stock`,
-        { method: 'PUT', body: { stockCount } }
+        {
+          method: 'PUT',
+          body: {
+            stockCount,
+            ...(consumable.trackingMode === 'CONTINUOUS'
+              ? { isInUse: inUseDrafts[consumable.id] ?? false }
+              : {}),
+          },
+        }
       );
       setActionMessage(`Stock for ${consumable.name} updated.`);
       await fetchConsumables();
@@ -123,8 +137,9 @@ export default function ConsumablesPage() {
           <div>
             <h1 className="card-title">Consumables</h1>
             <p className="text-muted">
-              Stock cupboard for single-use items. Counts are deducted when a
-              checklist starts and adjusted when extra items are recorded.
+              Stock cupboard for consumables. Discrete items are deducted per
+              treatment; continuous supplies (cream, tape) are tracked as
+              in-use/spare and checked at the end of a treatment.
             </p>
           </div>
           {isAdmin && (
@@ -150,6 +165,7 @@ export default function ConsumablesPage() {
             <thead>
               <tr>
                 <th scope="col">Consumable</th>
+                <th scope="col">Type</th>
                 <th scope="col">In stock</th>
                 <th scope="col">Set stock</th>
                 {isAdmin && <th scope="col">Actions</th>}
@@ -163,6 +179,16 @@ export default function ConsumablesPage() {
                     {consumable.description && (
                       <p className="text-muted mb-0">
                         {consumable.description}
+                      </p>
+                    )}
+                  </td>
+                  <td>
+                    {consumable.trackingMode === 'CONTINUOUS'
+                      ? 'Continuous supply'
+                      : 'Discrete per treatment'}
+                    {consumable.trackingMode === 'CONTINUOUS' && (
+                      <p className="text-muted mb-0">
+                        {consumable.isInUse ? '1 currently in use' : 'None in use'}
                       </p>
                     )}
                   </td>
@@ -189,6 +215,21 @@ export default function ConsumablesPage() {
                           }))
                         }
                       />
+                      {consumable.trackingMode === 'CONTINUOUS' && (
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={inUseDrafts[consumable.id] ?? false}
+                            onChange={(event) =>
+                              setInUseDrafts((current) => ({
+                                ...current,
+                                [consumable.id]: event.target.checked,
+                              }))
+                            }
+                          />{' '}
+                          One unit in use
+                        </label>
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary"

@@ -46,6 +46,9 @@ function ChecklistDetail() {
     Record<string, string>
   >({});
   const [extraReason, setExtraReason] = useState('');
+  const [continuousAnswers, setContinuousAnswers] = useState<
+    Record<string, 'yes' | 'no' | ''>
+  >({});
   const [savingExtras, setSavingExtras] = useState(false);
   const { push } = useRouter();
 
@@ -72,6 +75,20 @@ function ChecklistDetail() {
         )
       );
       setExtraReason(data.extraConsumablesReason ?? '');
+      setContinuousAnswers(
+        Object.fromEntries(
+          (data.consumables ?? [])
+            .filter((item) => item.trackingMode === 'CONTINUOUS')
+            .map((item) => [
+              item.consumableId,
+              item.enoughForAnotherTreatment === true
+                ? 'yes'
+                : item.enoughForAnotherTreatment === false
+                  ? 'no'
+                  : '',
+            ])
+        )
+      );
 
       const medicationId = data.template?.medication?.id;
       if (medicationId) {
@@ -192,19 +209,42 @@ function ChecklistDetail() {
 
     setActionError('');
     setActionMessage('');
-    if (extraChoice === '') {
+
+    const runConsumables = checklist?.consumables ?? [];
+    const discreteItems = runConsumables.filter(
+      (item) => item.trackingMode !== 'CONTINUOUS'
+    );
+    const continuousItems = runConsumables.filter(
+      (item) => item.trackingMode === 'CONTINUOUS'
+    );
+
+    if (discreteItems.length > 0 && extraChoice === '') {
       setActionError('Record whether any extra consumables were used.');
       return;
+    }
+
+    for (const item of continuousItems) {
+      const answer = continuousAnswers[item.consumableId];
+      if (answer !== 'yes' && answer !== 'no') {
+        setActionError(
+          `Record whether there is enough ${item.name} for another treatment.`
+        );
+        return;
+      }
     }
 
     let payload: {
       usedExtras: boolean;
       extraQuantities?: Array<{ consumableId: string; quantity: number }>;
       reason?: string;
+      continuousChecks?: Array<{
+        consumableId: string;
+        enoughForAnotherTreatment: boolean;
+      }>;
     } = { usedExtras: false };
 
-    if (extraChoice === 'yes') {
-      const quantities = (checklist?.consumables ?? [])
+    if (discreteItems.length > 0 && extraChoice === 'yes') {
+      const quantities = discreteItems
         .map((item) => ({
           consumableId: item.consumableId,
           quantity: Number(extraQuantities[item.consumableId] ?? '0'),
@@ -228,9 +268,21 @@ function ChecklistDetail() {
         return;
       }
       payload = {
+        ...payload,
         usedExtras: true,
         extraQuantities: quantities,
         reason: extraReason.trim(),
+      };
+    }
+
+    if (continuousItems.length > 0) {
+      payload = {
+        ...payload,
+        continuousChecks: continuousItems.map((item) => ({
+          consumableId: item.consumableId,
+          enoughForAnotherTreatment:
+            continuousAnswers[item.consumableId] === 'yes',
+        })),
       };
     }
 
@@ -243,7 +295,7 @@ function ChecklistDetail() {
           body: payload,
         }
       );
-      setActionMessage('Extra consumables recorded.');
+      setActionMessage('Consumables check recorded.');
       await fetchChecklist();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -253,7 +305,7 @@ function ChecklistDetail() {
       setActionError(
         error instanceof Error
           ? error.message
-          : 'Unable to record extra consumables'
+          : 'Unable to record consumables check'
       );
     } finally {
       setSavingExtras(false);
@@ -274,6 +326,12 @@ function ChecklistDetail() {
   const allStepsComplete =
     steps.length > 0 && steps.every((step) => step.isCompleted);
   const runConsumables = checklist?.consumables ?? [];
+  const discreteItems = runConsumables.filter(
+    (item) => item.trackingMode !== 'CONTINUOUS'
+  );
+  const continuousItems = runConsumables.filter(
+    (item) => item.trackingMode === 'CONTINUOUS'
+  );
   const extraCheckRequired =
     runConsumables.length > 0 && !checklist?.extraConsumablesChecked;
 
@@ -572,48 +630,79 @@ function ChecklistDetail() {
             <section className="card">
               <h3 className="card-title">Consumables</h3>
               <p className="text-muted">
-                Planned quantities are deducted from stock when the checklist
-                starts. Record any additional items used before completing the
-                run.
+                Discrete items are deducted when the checklist starts. Continuous
+                supplies (cream/tape) are checked at the end of treatment.
               </p>
               <ul className="step-list">
                 {runConsumables.map((item) => (
                   <li key={item.id} className="step-item">
                     <div>
                       <strong>{item.name}</strong>
-                      <p className="text-muted mb-0">
-                        Planned quantity: {item.plannedQuantity}
-                      </p>
-                      {item.extraQuantity > 0 && (
-                        <p className="text-muted mb-0">
-                          Extra used: {item.extraQuantity}
-                        </p>
+                      {item.trackingMode === 'CONTINUOUS' ? (
+                        <>
+                          <p className="text-muted mb-0">
+                            Continuous supply
+                            {item.consumable
+                              ? ` — ${item.consumable.stockCount} on hand${
+                                  item.consumable.isInUse
+                                    ? ' (1 currently in use)'
+                                    : ''
+                                }`
+                              : ''}
+                          </p>
+                          {item.enoughForAnotherTreatment === true && (
+                            <p className="text-muted mb-0">
+                              Enough for another treatment: Yes
+                            </p>
+                          )}
+                          {item.enoughForAnotherTreatment === false && (
+                            <p className="text-muted mb-0">
+                              Enough for another treatment: No
+                              {item.unitConsumed
+                                ? ' (in-use unit marked depleted)'
+                                : ''}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-muted mb-0">
+                            Planned quantity: {item.plannedQuantity}
+                          </p>
+                          {item.extraQuantity > 0 && (
+                            <p className="text-muted mb-0">
+                              Extra used: {item.extraQuantity}
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
-                    {checklist.status === 'ACTIVE' && extraChoice === 'yes' && (
-                      <div className="form-group">
-                        <label
-                          className="form-label"
-                          htmlFor={`extra-quantity-${item.id}`}
-                        >
-                          Extra {item.name} used
-                        </label>
-                        <input
-                          id={`extra-quantity-${item.id}`}
-                          className="form-input"
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={extraQuantities[item.consumableId] ?? ''}
-                          onChange={(event) =>
-                            setExtraQuantities((current) => ({
-                              ...current,
-                              [item.consumableId]: event.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                    )}
+                    {checklist.status === 'ACTIVE' &&
+                      item.trackingMode !== 'CONTINUOUS' &&
+                      extraChoice === 'yes' && (
+                        <div className="form-group">
+                          <label
+                            className="form-label"
+                            htmlFor={`extra-quantity-${item.id}`}
+                          >
+                            Extra {item.name} used
+                          </label>
+                          <input
+                            id={`extra-quantity-${item.id}`}
+                            className="form-input"
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={extraQuantities[item.consumableId] ?? ''}
+                            onChange={(event) =>
+                              setExtraQuantities((current) => ({
+                                ...current,
+                                [item.consumableId]: event.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                      )}
                   </li>
                 ))}
               </ul>
@@ -622,7 +711,9 @@ function ChecklistDetail() {
                 <p className="text-muted">
                   {checklist.extraConsumablesReason
                     ? `Extra consumables recorded: ${checklist.extraConsumablesReason}`
-                    : 'No extra consumables were used.'}
+                    : discreteItems.length > 0
+                      ? 'No extra discrete consumables were used.'
+                      : 'End-of-treatment consumables check recorded.'}
                 </p>
               )}
 
@@ -633,35 +724,37 @@ function ChecklistDetail() {
                     void handleRecordExtras();
                   }}
                 >
-                  <fieldset className="step-fieldset">
-                    <legend>Were any additional consumables used?</legend>
-                    <div className="extra-choice">
-                      <label className="form-label">
-                        <input
-                          type="radio"
-                          name="extra-consumables-choice"
-                          value="no"
-                          checked={extraChoice === 'no'}
-                          onChange={() => setExtraChoice('no')}
-                          disabled={savingExtras}
-                        />{' '}
-                        No
-                      </label>
-                      <label className="form-label">
-                        <input
-                          type="radio"
-                          name="extra-consumables-choice"
-                          value="yes"
-                          checked={extraChoice === 'yes'}
-                          onChange={() => setExtraChoice('yes')}
-                          disabled={savingExtras}
-                        />{' '}
-                        Yes
-                      </label>
-                    </div>
-                  </fieldset>
+                  {discreteItems.length > 0 && (
+                    <fieldset className="step-fieldset">
+                      <legend>Were any additional consumables used?</legend>
+                      <div className="extra-choice">
+                        <label className="form-label">
+                          <input
+                            type="radio"
+                            name="extra-consumables-choice"
+                            value="no"
+                            checked={extraChoice === 'no'}
+                            onChange={() => setExtraChoice('no')}
+                            disabled={savingExtras}
+                          />{' '}
+                          No
+                        </label>
+                        <label className="form-label">
+                          <input
+                            type="radio"
+                            name="extra-consumables-choice"
+                            value="yes"
+                            checked={extraChoice === 'yes'}
+                            onChange={() => setExtraChoice('yes')}
+                            disabled={savingExtras}
+                          />{' '}
+                          Yes
+                        </label>
+                      </div>
+                    </fieldset>
+                  )}
 
-                  {extraChoice === 'yes' && (
+                  {discreteItems.length > 0 && extraChoice === 'yes' && (
                     <div className="form-group">
                       <label className="form-label" htmlFor="extra-reason">
                         Reason for the extra consumables
@@ -679,17 +772,92 @@ function ChecklistDetail() {
                     </div>
                   )}
 
+                  {continuousItems.length > 0 && (
+                    <fieldset className="step-fieldset">
+                      <legend>Continuous supplies</legend>
+                      <p className="text-muted">
+                        For each continuous supply, confirm whether there is
+                        enough left for another treatment now that this one is
+                        done.
+                      </p>
+                      {continuousItems.map((item) => {
+                        const stock = item.consumable?.stockCount;
+                        const inUse = item.consumable?.isInUse;
+                        const context =
+                          stock === undefined
+                            ? ''
+                            : `You have ${stock} unit${stock === 1 ? '' : 's'} on hand${
+                                inUse ? ', with 1 currently in use' : ''
+                              }. `;
+                        return (
+                          <div key={item.id} className="form-group">
+                            <p className="form-label mb-0">
+                              {context}
+                              {`Is there enough ${item.name} for another treatment?`}
+                            </p>
+                            <div className="extra-choice">
+                              <label className="form-label">
+                                <input
+                                  type="radio"
+                                  name={`continuous-${item.consumableId}`}
+                                  value="yes"
+                                  checked={
+                                    continuousAnswers[item.consumableId] ===
+                                    'yes'
+                                  }
+                                  onChange={() =>
+                                    setContinuousAnswers((current) => ({
+                                      ...current,
+                                      [item.consumableId]: 'yes',
+                                    }))
+                                  }
+                                  disabled={savingExtras}
+                                />{' '}
+                                Yes
+                              </label>
+                              <label className="form-label">
+                                <input
+                                  type="radio"
+                                  name={`continuous-${item.consumableId}`}
+                                  value="no"
+                                  checked={
+                                    continuousAnswers[item.consumableId] ===
+                                    'no'
+                                  }
+                                  onChange={() =>
+                                    setContinuousAnswers((current) => ({
+                                      ...current,
+                                      [item.consumableId]: 'no',
+                                    }))
+                                  }
+                                  disabled={savingExtras}
+                                />{' '}
+                                No
+                              </label>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </fieldset>
+                  )}
+
                   <button
                     type="submit"
                     className="btn btn-primary"
                     disabled={
                       savingExtras ||
-                      extraChoice === '' ||
-                      (extraChoice === 'yes' && !extraReason.trim())
+                      (discreteItems.length > 0 &&
+                        (extraChoice === '' ||
+                          (extraChoice === 'yes' && !extraReason.trim()))) ||
+                      continuousItems.some(
+                        (item) =>
+                          continuousAnswers[item.consumableId] !== 'yes' &&
+                          continuousAnswers[item.consumableId] !== 'no'
+                      )
                     }
                   >
                     {savingExtras
-                      ? 'Recording extra consumables...'
+                      ? 'Recording consumables check...'
                       : 'Record consumables check'}
                   </button>
                 </form>

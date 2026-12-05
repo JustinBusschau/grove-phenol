@@ -31,10 +31,31 @@ export class ExtraConsumableQuantityDto {
   quantity!: number;
 }
 
+export class ContinuousSufficiencyCheckDto {
+  @ApiProperty({
+    example: 'consumable-1',
+    description: 'ID of a continuous consumable on this checklist run',
+    maxLength: 64,
+  })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/\S/, { message: 'consumableId must not be blank' })
+  @MaxLength(64)
+  consumableId!: string;
+
+  @ApiProperty({
+    example: true,
+    description:
+      'Whether there is enough of the in-use unit for another treatment',
+  })
+  @IsBoolean()
+  enoughForAnotherTreatment!: boolean;
+}
+
 export class RecordExtraConsumablesDto {
   @ApiProperty({
     example: true,
-    description: 'Whether any additional consumables were used',
+    description: 'Whether any additional discrete consumables were used',
   })
   @IsBoolean()
   usedExtras!: boolean;
@@ -57,4 +78,15 @@ export class RecordExtraConsumablesDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+
+  @ApiPropertyOptional({
+    type: [ContinuousSufficiencyCheckDto],
+    description:
+      'End-of-run sufficiency answers for continuous supplies (cream, tape, etc.)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ContinuousSufficiencyCheckDto)
+  continuousChecks?: ContinuousSufficiencyCheckDto[];
 }

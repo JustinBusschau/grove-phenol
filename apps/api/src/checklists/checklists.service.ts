@@ -74,6 +74,17 @@ const runInclude = {
   },
   consumables: {
     orderBy: { order: 'asc' as const },
+    include: {
+      consumable: {
+        select: {
+          id: true,
+          stockCount: true,
+          isInUse: true,
+          trackingMode: true,
+          isActive: true,
+        },
+      },
+    },
   },
   vialSelections: {
     orderBy: { administeredAt: 'asc' as const },
@@ -138,7 +149,14 @@ export class ChecklistsService {
         consumables: {
           orderBy: { order: 'asc' },
           include: {
-            consumable: { select: { id: true, name: true, isActive: true } },
+            consumable: {
+              select: {
+                id: true,
+                name: true,
+                isActive: true,
+                trackingMode: true,
+              },
+            },
           },
         },
       },
@@ -192,7 +210,11 @@ export class ChecklistsService {
                     return {
                       consumableId: item.consumableId,
                       name: item.consumable.name,
-                      plannedQuantity: item.quantity,
+                      trackingMode: item.consumable.trackingMode ?? 'DISCRETE',
+                      plannedQuantity:
+                        item.consumable.trackingMode === 'CONTINUOUS'
+                          ? 0
+                          : item.quantity,
                       order: item.order,
                     };
                   }),
@@ -258,6 +280,9 @@ export class ChecklistsService {
       }> = [];
 
       for (const item of runConsumables) {
+        if (item.plannedQuantity <= 0) {
+          continue;
+        }
         const claimed = await tx.consumable.updateMany({
           where: {
             id: item.consumableId,
@@ -491,14 +516,22 @@ export class ChecklistsService {
           orderBy: { order: 'asc' },
         });
         for (const item of runConsumables) {
+          const quantityToRestore =
+            item.plannedQuantity + item.extraQuantity + (item.unitConsumed ? 1 : 0);
+          if (quantityToRestore <= 0) {
+            continue;
+          }
           await tx.consumable.update({
             where: { id: item.consumableId },
-            data: { stockCount: { increment: item.plannedQuantity } },
+            data: {
+              stockCount: { increment: quantityToRestore },
+              ...(item.unitConsumed ? { isInUse: true } : {}),
+            },
           });
           restoredConsumables.push({
             consumableId: item.consumableId,
             name: item.name,
-            quantity: item.plannedQuantity,
+            quantity: quantityToRestore,
           });
         }
       }
@@ -551,8 +584,12 @@ export class ChecklistsService {
         runConsumables.map((item) => [item.consumableId, item])
       );
 
+      // ---- Discrete extras (existing behaviour) ----
       const requestedExtras = new Map<string, number>();
       let reason: string | null = null;
+      const discreteItems = runConsumables.filter(
+        (item) => item.trackingMode === 'DISCRETE'
+      );
 
       if (data.usedExtras) {
         if (!data.reason || data.reason.trim().length === 0) {
@@ -572,6 +609,12 @@ export class ChecklistsService {
           if (!allowed.has(quantity.consumableId)) {
             throw new BadRequestException(
               `Consumable ${quantity.consumableId} was not defined for this run`
+            );
+          }
+          const runItem = allowed.get(quantity.consumableId)!;
+          if (runItem.trackingMode !== 'DISCRETE') {
+            throw new BadRequestException(
+              `Consumable ${quantity.consumableId} is not a discrete consumable`
             );
           }
           if (seen.has(quantity.consumableId)) {
@@ -598,9 +641,8 @@ export class ChecklistsService {
         quantity: number;
       }> = [];
 
-      for (const item of runConsumables) {
-        const nextExtraQuantity =
-          requestedExtras.get(item.consumableId) ?? 0;
+      for (const item of discreteItems) {
+        const nextExtraQuantity = requestedExtras.get(item.consumableId) ?? 0;
         const delta = nextExtraQuantity - item.extraQuantity;
 
         if (delta > 0) {
@@ -641,6 +683,110 @@ export class ChecklistsService {
         }
       }
 
+      // ---- Continuous sufficiency checks ----
+      const continuousItems = runConsumables.filter(
+        (item) => item.trackingMode === 'CONTINUOUS'
+      );
+      const checks = data.continuousChecks ?? [];
+      const seenContinuous = new Set<string>();
+      const checkMap = new Map<string, boolean>();
+
+      for (const check of checks) {
+        if (!allowed.has(check.consumableId)) {
+          throw new BadRequestException(
+            `Consumable ${check.consumableId} was not defined for this run`
+          );
+        }
+        const runItem = allowed.get(check.consumableId)!;
+        if (runItem.trackingMode !== 'CONTINUOUS') {
+          throw new BadRequestException(
+            `Consumable ${check.consumableId} is not a continuous consumable`
+          );
+        }
+        if (seenContinuous.has(check.consumableId)) {
+          throw new BadRequestException(
+            `Consumable ${check.consumableId} can only be recorded once`
+          );
+        }
+        seenContinuous.add(check.consumableId);
+        checkMap.set(check.consumableId, check.enoughForAnotherTreatment);
+      }
+
+      // Require an answer for every continuous consumable on the run.
+      for (const item of continuousItems) {
+        if (!checkMap.has(item.consumableId)) {
+          throw new BadRequestException(
+            `Record whether there is enough ${item.name} for another treatment`
+          );
+        }
+      }
+
+      const appliedContinuousChecks: Array<{
+        consumableId: string;
+        enoughForAnotherTreatment: boolean;
+        unitConsumed: boolean;
+      }> = [];
+
+      for (const item of continuousItems) {
+        const enough = checkMap.get(item.consumableId)!;
+        const shouldConsumeUnit = !enough;
+        const wasConsumed = item.unitConsumed;
+
+        if (shouldConsumeUnit && !wasConsumed) {
+          // Deplete the in-use unit now.
+          const claimed = await tx.consumable.updateMany({
+            where: {
+              id: item.consumableId,
+              isActive: true,
+              stockCount: { gte: 1 },
+            },
+            data: { stockCount: { decrement: 1 } },
+          });
+          if (claimed.count !== 1) {
+            throw new ConflictException(
+              `Insufficient stock for consumable ${item.name}`
+            );
+          }
+          // If no stock remains, there is no open/in-use unit.
+          const after = await tx.consumable.findUniqueOrThrow({
+            where: { id: item.consumableId },
+            select: { stockCount: true },
+          });
+          if (after.stockCount === 0) {
+            await tx.consumable.update({
+              where: { id: item.consumableId },
+              data: { isInUse: false },
+            });
+          } else {
+            // Remaining stock becomes the in-use unit.
+            await tx.consumable.update({
+              where: { id: item.consumableId },
+              data: { isInUse: true },
+            });
+          }
+        } else if (!shouldConsumeUnit && wasConsumed) {
+          // Correction: restore the previously depleted unit.
+          await tx.consumable.update({
+            where: { id: item.consumableId },
+            data: { stockCount: { increment: 1 }, isInUse: true },
+          });
+        }
+
+        await tx.checklistRunConsumable.update({
+          where: { id: item.id },
+          data: {
+            enoughForAnotherTreatment: enough,
+            unitConsumed: shouldConsumeUnit,
+          },
+        });
+
+        appliedContinuousChecks.push({
+          consumableId: item.consumableId,
+          enoughForAnotherTreatment: enough,
+          unitConsumed: shouldConsumeUnit,
+        });
+      }
+
       await tx.checklistRun.update({
         where: { id },
         data: {
@@ -666,6 +812,7 @@ export class ChecklistsService {
             usedExtras: data.usedExtras,
             extraQuantities: appliedExtras,
             reasonRecorded: reason !== null,
+            continuousChecks: appliedContinuousChecks,
           },
         },
         audit

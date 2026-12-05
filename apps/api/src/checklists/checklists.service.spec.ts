@@ -1081,6 +1081,9 @@ describe('ChecklistsService', () => {
       plannedQuantity: 3,
       extraQuantity: 0,
       order: 1,
+      trackingMode: 'DISCRETE' as const,
+      unitConsumed: false,
+      enoughForAnotherTreatment: null,
     };
 
     it('deducts planned consumables on start and audits the quantities', async () => {
@@ -1185,6 +1188,7 @@ describe('ChecklistsService', () => {
           usedExtras: true,
           extraQuantities: [{ consumableId: 'consumable-1', quantity: 1 }],
           reasonRecorded: true,
+          continuousChecks: [],
         },
       });
     });

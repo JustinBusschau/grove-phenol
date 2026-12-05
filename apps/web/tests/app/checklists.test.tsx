@@ -708,6 +708,9 @@ describe('checklist pages', () => {
         plannedQuantity: 3,
         extraQuantity: 0,
         order: 1,
+        trackingMode: 'DISCRETE',
+        enoughForAnotherTreatment: null,
+        unitConsumed: false,
       };
       mockedApiRequest.mockImplementation(
         async (path: string, options?: { method?: string; body?: unknown }) => {
