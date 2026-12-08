@@ -491,7 +491,10 @@ export class MedicationsService {
           resourceType: 'MedicationStockVial',
           resourceId: vial.id,
           oldValues: { isAvailable: existing.isAvailable },
-          newValues: { isAvailable: vial.isAvailable },
+          newValues: {
+            isAvailable: vial.isAvailable,
+            ...(data.reason ? { reason: data.reason } : {}),
+          },
         },
         audit
       );

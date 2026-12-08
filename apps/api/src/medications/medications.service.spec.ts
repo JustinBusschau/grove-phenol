@@ -526,6 +526,35 @@ describe('MedicationsService', () => {
       });
     });
 
+    it('records the correction reason when a vial is marked unavailable', async () => {
+      prismaMocks.medicationStockVial.findFirst.mockResolvedValue({
+        id: 'vial-1',
+        isAvailable: true,
+      });
+      prismaMocks.medicationStockVial.update.mockResolvedValue({
+        id: 'vial-1',
+        isAvailable: false,
+      });
+
+      await service.updateStockVial(
+        'med-1',
+        'vial-1',
+        { isAvailable: false, reason: 'Damaged during stock take' },
+        clinician,
+        audit
+      );
+
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'UPDATE_MEDICATION_STOCK_VIAL',
+          newValues: {
+            isAvailable: false,
+            reason: 'Damaged during stock take',
+          },
+        }),
+      });
+    });
+
     it('refuses to make an administered vial available again', async () => {
       prismaMocks.medicationStockVial.findFirst.mockResolvedValue({
         id: 'vial-1',

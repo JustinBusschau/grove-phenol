@@ -219,6 +219,38 @@ describe('ConsumablesService', () => {
     });
   });
 
+  it('records the correction reason when a clinician adjusts stock', async () => {
+    const existing = {
+      id: 'consumable-1',
+      name: 'Alcohol swab',
+      description: null,
+      stockCount: 100,
+      isActive: true,
+    };
+    prismaMocks.consumable.findUnique.mockResolvedValue(existing);
+    prismaMocks.consumable.update.mockResolvedValue({
+      ...existing,
+      stockCount: 72,
+    });
+
+    await service.adjustStock(
+      'consumable-1',
+      { stockCount: 72, reason: 'Physical count in the stock cupboard' },
+      clinician,
+      audit
+    );
+
+    expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'ADJUST_CONSUMABLE_STOCK',
+        newValues: {
+          stockCount: 72,
+          reason: 'Physical count in the stock cupboard',
+        },
+      }),
+    });
+  });
+
   it('deactivates a consumable without deleting it', async () => {
     const existing = {
       id: 'consumable-1',

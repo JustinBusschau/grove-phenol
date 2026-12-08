@@ -191,6 +191,7 @@ export class ConsumablesService {
           newValues: {
             stockCount: consumable.stockCount,
             isInUse: consumable.isInUse,
+            ...(data.reason ? { reason: data.reason } : {}),
           },
         },
         audit

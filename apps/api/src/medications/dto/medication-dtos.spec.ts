@@ -126,4 +126,33 @@ describe('Medication DTOs', () => {
     );
     expect(errors.map((error) => error.property)).toContain('isAvailable');
   });
+
+  it('accepts a vial availability correction reason', async () => {
+    await expect(
+      validate(
+        plainToInstance(UpdateMedicationStockVialDto, {
+          isAvailable: false,
+          reason: 'Damaged during stock take',
+        })
+      )
+    ).resolves.toHaveLength(0);
+  });
+
+  it('rejects blank and overlong vial availability reasons', async () => {
+    const blank = await validate(
+      plainToInstance(UpdateMedicationStockVialDto, {
+        isAvailable: false,
+        reason: '   ',
+      })
+    );
+    expect(blank.map((error) => error.property)).toContain('reason');
+
+    const overlong = await validate(
+      plainToInstance(UpdateMedicationStockVialDto, {
+        isAvailable: false,
+        reason: 'x'.repeat(501),
+      })
+    );
+    expect(overlong.map((error) => error.property)).toContain('reason');
+  });
 });
