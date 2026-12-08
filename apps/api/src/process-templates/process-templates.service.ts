@@ -40,6 +40,7 @@ const templateInclude = {
           description: true,
           stockCount: true,
           isActive: true,
+          trackingMode: true,
         },
       },
     },

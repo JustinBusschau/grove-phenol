@@ -86,6 +86,15 @@ const consumables = [
     trackingMode: 'DISCRETE',
     isInUse: false,
   },
+  {
+    id: 'consumable-3',
+    name: 'Glucose gel',
+    description: 'Continuous supply',
+    stockCount: 1,
+    isActive: true,
+    trackingMode: 'CONTINUOUS',
+    isInUse: true,
+  },
 ];
 
 const template = {
@@ -578,6 +587,53 @@ describe('process template pages', () => {
               },
             ],
             steps: [{ title: 'Prepare syringe', order: 1 }],
+          },
+        })
+      );
+    });
+
+    it('posts a continuous-supply consumable with a nominal quantity', async () => {
+      render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Hypoglycaemia response' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Administer glucose gel' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /add consumable/i }));
+      fireEvent.change(screen.getByLabelText(/step 1 consumable 1$/i), {
+        target: { value: 'consumable-3' },
+      });
+
+      expect(
+        screen.getByText(
+          /continuous supply — stock is not deducted when the checklist starts/i
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByLabelText(/step 1 consumable 1 quantity/i)
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith('/process-templates', {
+          method: 'POST',
+          body: {
+            name: 'Hypoglycaemia response',
+            consumables: [
+              {
+                consumableId: 'consumable-3',
+                quantity: 1,
+                order: 1,
+                stepOrder: 1,
+              },
+            ],
+            steps: [{ title: 'Administer glucose gel', order: 1 }],
           },
         })
       );

@@ -281,6 +281,13 @@ function EditProcessTemplate() {
     );
   };
 
+  const isContinuousConsumable = (consumableId: string) =>
+    consumableOptions.some(
+      (consumable) =>
+        consumable.id === consumableId &&
+        consumable.trackingMode === 'CONTINUOUS'
+    );
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError('');
@@ -334,11 +341,11 @@ function EditProcessTemplate() {
       const stepOrder =
         step.order.trim() === '' ? index + 1 : Number(step.order);
       for (const row of step.consumables) {
-        const quantity = Number(row.quantity);
+        const continuous = isContinuousConsumable(row.consumableId);
+        const quantity = continuous ? 1 : Number(row.quantity);
         if (
           !row.consumableId ||
-          !Number.isInteger(quantity) ||
-          quantity < 1
+          (!continuous && (!Number.isInteger(quantity) || quantity < 1))
         ) {
           setFormError(
             `Each consumable on step ${index + 1} needs a selection and a whole-number quantity of 1 or more.`
@@ -354,8 +361,12 @@ function EditProcessTemplate() {
       }
     }
     for (const row of unassignedConsumables) {
-      const quantity = Number(row.quantity);
-      if (!row.consumableId || !Number.isInteger(quantity) || quantity < 1) {
+      const continuous = isContinuousConsumable(row.consumableId);
+      const quantity = continuous ? 1 : Number(row.quantity);
+      if (
+        !row.consumableId ||
+        (!continuous && (!Number.isInteger(quantity) || quantity < 1))
+      ) {
         setFormError(
           'Each unassigned consumable needs a selection and a whole-number quantity of 1 or more.'
         );
@@ -597,69 +608,95 @@ function EditProcessTemplate() {
                       Optional stock items expected at this step, for example
                       &ldquo;Consumables: Dressing towel&rdquo;.
                     </p>
-                    {step.consumables.map((row, consumableIndex) => (
-                      <div className="consumable-row" key={consumableIndex}>
-                        <div className="form-group">
-                          <label
-                            className="form-label"
-                            htmlFor={`step-${index}-consumable-${consumableIndex}`}
-                          >
-                            Step {index + 1} consumable {consumableIndex + 1}
-                          </label>
-                          <select
-                            id={`step-${index}-consumable-${consumableIndex}`}
-                            className="form-input"
-                            value={row.consumableId}
-                            onChange={(event) =>
-                              updateStepConsumable(index, consumableIndex, {
-                                consumableId: event.target.value,
-                              })
+                    {step.consumables.map((row, consumableIndex) => {
+                      const continuous = isContinuousConsumable(
+                        row.consumableId
+                      );
+                      return (
+                        <div className="consumable-row" key={consumableIndex}>
+                          <div className="form-group">
+                            <label
+                              className="form-label"
+                              htmlFor={`step-${index}-consumable-${consumableIndex}`}
+                            >
+                              Step {index + 1} consumable {consumableIndex + 1}
+                            </label>
+                            <select
+                              id={`step-${index}-consumable-${consumableIndex}`}
+                              className="form-input"
+                              value={row.consumableId}
+                              onChange={(event) =>
+                                updateStepConsumable(index, consumableIndex, {
+                                  consumableId: event.target.value,
+                                })
+                              }
+                            >
+                              <option value="">Select a consumable</option>
+                              {consumableOptions.map((consumable) => (
+                                <option key={consumable.id} value={consumable.id}>
+                                  {consumable.name} (in stock:{' '}
+                                  {consumable.stockCount})
+                                  {consumable.isActive ? '' : ' — inactive'}
+                                  {consumable.trackingMode === 'CONTINUOUS'
+                                    ? ' — continuous supply'
+                                    : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          {continuous ? (
+                            <div className="form-group">
+                              <span className="form-label">
+                                Step {index + 1} consumable{' '}
+                                {consumableIndex + 1} quantity
+                              </span>
+                              <p className="text-muted mb-0">
+                                Continuous supply — stock is not deducted when
+                                the checklist starts. You confirm at the end of
+                                treatment whether there is enough left.
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="form-group">
+                              <label
+                                className="form-label"
+                                htmlFor={`step-${index}-consumable-${consumableIndex}-quantity`}
+                              >
+                                Step {index + 1} consumable{' '}
+                                {consumableIndex + 1} quantity
+                              </label>
+                              <input
+                                id={`step-${index}-consumable-${consumableIndex}-quantity`}
+                                className="form-input"
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={row.quantity}
+                                onChange={(event) =>
+                                  updateStepConsumable(
+                                    index,
+                                    consumableIndex,
+                                    {
+                                      quantity: event.target.value,
+                                    }
+                                  )
+                                }
+                              />
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            onClick={() =>
+                              removeStepConsumable(index, consumableIndex)
                             }
                           >
-                            <option value="">Select a consumable</option>
-                            {consumableOptions.map((consumable) => (
-                              <option key={consumable.id} value={consumable.id}>
-                                {consumable.name} (in stock:{' '}
-                                {consumable.stockCount})
-                                {consumable.isActive ? '' : ' — inactive'}
-                              </option>
-                            ))}
-                          </select>
+                            Remove step {index + 1} consumable{' '}
+                            {consumableIndex + 1}
+                          </button>
                         </div>
-                        <div className="form-group">
-                          <label
-                            className="form-label"
-                            htmlFor={`step-${index}-consumable-${consumableIndex}-quantity`}
-                          >
-                            Step {index + 1} consumable {consumableIndex + 1}{' '}
-                            quantity
-                          </label>
-                          <input
-                            id={`step-${index}-consumable-${consumableIndex}-quantity`}
-                            className="form-input"
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={row.quantity}
-                            onChange={(event) =>
-                              updateStepConsumable(index, consumableIndex, {
-                                quantity: event.target.value,
-                              })
-                            }
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() =>
-                            removeStepConsumable(index, consumableIndex)
-                          }
-                        >
-                          Remove step {index + 1} consumable{' '}
-                          {consumableIndex + 1}
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -706,68 +743,88 @@ function EditProcessTemplate() {
                   to a step. Assign them to a step above or remove them. They
                   remain valid if saved unassigned.
                 </p>
-                {unassignedConsumables.map((row, index) => (
-                  <div className="consumable-row" key={index}>
-                    <div className="form-group">
-                      <label
-                        className="form-label"
-                        htmlFor={`unassigned-consumable-${index}`}
-                      >
-                        Unassigned consumable {index + 1}
-                      </label>
-                      <select
-                        id={`unassigned-consumable-${index}`}
-                        className="form-input"
-                        value={row.consumableId}
-                        onChange={(event) =>
-                          updateUnassignedConsumable(index, {
-                            consumableId: event.target.value,
-                          })
+                {unassignedConsumables.map((row, index) => {
+                  const continuous = isContinuousConsumable(row.consumableId);
+                  return (
+                    <div className="consumable-row" key={index}>
+                      <div className="form-group">
+                        <label
+                          className="form-label"
+                          htmlFor={`unassigned-consumable-${index}`}
+                        >
+                          Unassigned consumable {index + 1}
+                        </label>
+                        <select
+                          id={`unassigned-consumable-${index}`}
+                          className="form-input"
+                          value={row.consumableId}
+                          onChange={(event) =>
+                            updateUnassignedConsumable(index, {
+                              consumableId: event.target.value,
+                            })
+                          }
+                        >
+                          <option value="">Select a consumable</option>
+                          {consumableOptions.map((consumable) => (
+                            <option key={consumable.id} value={consumable.id}>
+                              {consumable.name} (in stock:{' '}
+                              {consumable.stockCount})
+                              {consumable.isActive ? '' : ' — inactive'}
+                              {consumable.trackingMode === 'CONTINUOUS'
+                                ? ' — continuous supply'
+                                : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {continuous ? (
+                        <div className="form-group">
+                          <span className="form-label">
+                            Unassigned consumable {index + 1} quantity
+                          </span>
+                          <p className="text-muted mb-0">
+                            Continuous supply — stock is not deducted when the
+                            checklist starts. You confirm at the end of
+                            treatment whether there is enough left.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="form-group">
+                          <label
+                            className="form-label"
+                            htmlFor={`unassigned-consumable-${index}-quantity`}
+                          >
+                            Unassigned consumable {index + 1} quantity
+                          </label>
+                          <input
+                            id={`unassigned-consumable-${index}-quantity`}
+                            className="form-input"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={row.quantity}
+                            onChange={(event) =>
+                              updateUnassignedConsumable(index, {
+                                quantity: event.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() =>
+                          setUnassignedConsumables((current) =>
+                            current.filter((_, i) => i !== index)
+                          )
                         }
                       >
-                        <option value="">Select a consumable</option>
-                        {consumableOptions.map((consumable) => (
-                          <option key={consumable.id} value={consumable.id}>
-                            {consumable.name} (in stock: {consumable.stockCount})
-                            {consumable.isActive ? '' : ' — inactive'}
-                          </option>
-                        ))}
-                      </select>
+                        Remove unassigned consumable {index + 1}
+                      </button>
                     </div>
-                    <div className="form-group">
-                      <label
-                        className="form-label"
-                        htmlFor={`unassigned-consumable-${index}-quantity`}
-                      >
-                        Unassigned consumable {index + 1} quantity
-                      </label>
-                      <input
-                        id={`unassigned-consumable-${index}-quantity`}
-                        className="form-input"
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={row.quantity}
-                        onChange={(event) =>
-                          updateUnassignedConsumable(index, {
-                            quantity: event.target.value,
-                          })
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() =>
-                        setUnassignedConsumables((current) =>
-                          current.filter((_, i) => i !== index)
-                        )
-                      }
-                    >
-                      Remove unassigned consumable {index + 1}
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </fieldset>
             )}
 
