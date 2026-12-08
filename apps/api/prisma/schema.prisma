@@ -287,13 +287,16 @@ model Consumable {
 }
 
 // A consumable required by a process template, in the order the clinician
-// should access/check it, with the expected quantity to use per run.
+// should access/check it, with the expected quantity to use per run. When
+// stepOrder is set, the consumable is expected to be used at that template
+// step (for example "Prepare consumables" or "Consumables: Dressing towel").
 model ProcessTemplateConsumable {
   id           String   @id @default(cuid())
   templateId   String
   consumableId String
   quantity     Int
   order        Int
+  stepOrder    Int?
   createdAt    DateTime @default(now())
 
   // Relations
@@ -316,6 +319,7 @@ model ChecklistRunConsumable {
   plannedQuantity          Int
   extraQuantity            Int                    @default(0)
   order                    Int
+  stepOrder                Int?
   trackingMode             ConsumableTrackingMode @default(DISCRETE)
   enoughForAnotherTreatment Boolean?
   unitConsumed             Boolean                @default(false)

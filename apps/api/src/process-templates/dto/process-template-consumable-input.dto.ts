@@ -1,5 +1,13 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, IsNotEmpty, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class ProcessTemplateConsumableInputDto {
   @ApiProperty({ example: 'consumable-1', maxLength: 64 })
@@ -18,4 +26,15 @@ export class ProcessTemplateConsumableInputDto {
   @IsInt()
   @Min(1)
   order!: number;
+
+  @ApiPropertyOptional({
+    example: 5,
+    minimum: 1,
+    description:
+      'Order of the template step that expects this consumable. Omit only for legacy template-level consumables.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  stepOrder?: number;
 }

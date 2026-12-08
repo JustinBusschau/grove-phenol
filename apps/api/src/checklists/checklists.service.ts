@@ -216,6 +216,7 @@ export class ChecklistsService {
                           ? 0
                           : item.quantity,
                       order: item.order,
+                      stepOrder: item.stepOrder ?? null,
                     };
                   }),
                 },

@@ -12,6 +12,7 @@ import {
 import { ApiError, apiRequest } from '../../../lib/api-client';
 import {
   ChecklistRun,
+  ChecklistRunConsumable,
   ChecklistRunStep,
   MedicationStockVial,
 } from '../../../lib/checklists';
@@ -21,10 +22,41 @@ function formatName(user?: { firstName: string; lastName: string }) {
   return `${user.firstName} ${user.lastName}`.trim() || 'Unknown';
 }
 
-function describeVial(vial: MedicationStockVial) {
-  const label = vial.variant?.label ?? 'Stock vial';
-  const size = vial.variant?.packSize ?? 'unknown size';
-  return `${label} (${size}), lot ${vial.lotNumber}, expiry ${vial.expiry}, vial ${vial.id}`;
+interface VialGroup {
+  key: string;
+  label: string;
+  packSize: string;
+  lotNumber: string;
+  expiry: string;
+  vialIds: string[];
+}
+
+// Group by pack-size variant + lot. All vials in a lot share an expiry, so a
+// clinician chooses "what" and "which batch" rather than opaque vial IDs.
+function groupAvailableVials(vials: MedicationStockVial[]): VialGroup[] {
+  const groups = new Map<string, VialGroup>();
+  for (const vial of vials) {
+    const key = `${vial.variantId}:${vial.lotNumber}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.vialIds.push(vial.id);
+    } else {
+      groups.set(key, {
+        key,
+        label: vial.variant?.label ?? 'Stock vial',
+        packSize: vial.variant?.packSize ?? 'unknown size',
+        lotNumber: vial.lotNumber,
+        expiry: vial.expiry,
+        vialIds: [vial.id],
+      });
+    }
+  }
+  return [...groups.values()].sort(
+    (a, b) =>
+      a.expiry.localeCompare(b.expiry) ||
+      a.label.localeCompare(b.label) ||
+      a.lotNumber.localeCompare(b.lotNumber)
+  );
 }
 
 function ChecklistDetail() {
@@ -38,7 +70,7 @@ function ChecklistDetail() {
   const [availableVials, setAvailableVials] = useState<MedicationStockVial[]>(
     []
   );
-  const [selectedVialIds, setSelectedVialIds] = useState<string[]>([]);
+  const [medicationRows, setMedicationRows] = useState<string[]>(['']);
   const [fieldDrafts, setFieldDrafts] = useState<Record<string, string>>({});
   const [administering, setAdministering] = useState(false);
   const [extraChoice, setExtraChoice] = useState<'yes' | 'no' | ''>('');
@@ -100,16 +132,22 @@ function ChecklistDetail() {
             (vial) => vial.isAvailable
           );
           setAvailableVials(vials);
-          setSelectedVialIds((current) =>
-            current.filter((vialId) => vials.some((vial) => vial.id === vialId))
+          const groupKeys = new Set(
+            groupAvailableVials(vials).map((group) => group.key)
           );
+          setMedicationRows((current) => {
+            const next = current.filter(
+              (key) => key === '' || groupKeys.has(key)
+            );
+            return next.length > 0 ? next : [''];
+          });
         } catch {
           setAvailableVials([]);
-          setSelectedVialIds([]);
+          setMedicationRows(['']);
         }
       } else {
         setAvailableVials([]);
-        setSelectedVialIds([]);
+        setMedicationRows(['']);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -170,9 +208,36 @@ function ChecklistDetail() {
 
     setActionError('');
     setActionMessage('');
-    if (selectedVialIds.length === 0) {
-      setActionError('Select at least one available vial to administer.');
+
+    const selectedGroups = medicationRows.filter((key) => key !== '');
+    if (selectedGroups.length === 0) {
+      setActionError('Select at least one medication lot and pack size.');
       return;
+    }
+
+    const groupsByKey = new Map(
+      groupAvailableVials(availableVials).map((group) => [group.key, group])
+    );
+    const allocations = new Map<string, number>();
+    const vialIds: string[] = [];
+    for (const key of selectedGroups) {
+      const group = groupsByKey.get(key);
+      if (!group) {
+        setActionError(
+          'One of the selected medication lots is no longer available.'
+        );
+        return;
+      }
+      const used = allocations.get(key) ?? 0;
+      const vialId = group.vialIds[used];
+      if (!vialId) {
+        setActionError(
+          `Only ${group.vialIds.length} vial(s) of ${group.label} (${group.packSize}) lot ${group.lotNumber} are available.`
+        );
+        return;
+      }
+      allocations.set(key, used + 1);
+      vialIds.push(vialId);
     }
 
     setAdministering(true);
@@ -182,12 +247,12 @@ function ChecklistDetail() {
         {
           method: 'POST',
           body: {
-            selections: selectedVialIds.map((vialId) => ({ vialId })),
+            selections: vialIds.map((vialId) => ({ vialId })),
           },
         }
       );
       setActionMessage('Medication administration recorded.');
-      setSelectedVialIds([]);
+      setMedicationRows(['']);
       await fetchChecklist();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -335,6 +400,47 @@ function ChecklistDetail() {
   const extraCheckRequired =
     runConsumables.length > 0 && !checklist?.extraConsumablesChecked;
 
+  const vialGroups = groupAvailableVials(availableVials);
+
+  const stepOrders = new Set(steps.map((step) => step.order));
+  const consumableGroups: Array<{
+    key: string;
+    label: string;
+    items: ChecklistRunConsumable[];
+  }> = [];
+  for (const step of [...steps].sort((a, b) => a.order - b.order)) {
+    const items = runConsumables.filter(
+      (item) => item.stepOrder === step.order
+    );
+    if (items.length > 0) {
+      consumableGroups.push({
+        key: `step-${step.order}`,
+        label: `Step ${step.order}: ${step.title}`,
+        items,
+      });
+    }
+  }
+  const unlinkedConsumables = runConsumables.filter(
+    (item) => item.stepOrder == null
+  );
+  if (unlinkedConsumables.length > 0) {
+    consumableGroups.push({
+      key: 'unlinked',
+      label: 'Not linked to a step',
+      items: unlinkedConsumables,
+    });
+  }
+  const unmatchedConsumables = runConsumables.filter(
+    (item) => item.stepOrder != null && !stepOrders.has(item.stepOrder)
+  );
+  if (unmatchedConsumables.length > 0) {
+    consumableGroups.push({
+      key: 'unmatched',
+      label: 'Consumables for a step no longer on this run',
+      items: unmatchedConsumables,
+    });
+  }
+
   return (
     <div className="container">
       <div className="checklist-header">
@@ -444,7 +550,11 @@ function ChecklistDetail() {
               </p>
             ) : (
               <ol className="step-list">
-                {steps.map((step) => (
+                {steps.map((step) => {
+                  const stepConsumables = runConsumables.filter(
+                    (item) => item.stepOrder === step.order
+                  );
+                  return (
                   <li key={step.id} className="step-item">
                     <div>
                       <strong>{step.title}</strong>
@@ -491,6 +601,23 @@ function ChecklistDetail() {
                           )}
                         </div>
                       )}
+                      {stepConsumables.length > 0 && (
+                        <div className="step-consumables">
+                          <p className="text-muted mb-0">
+                            <strong>Consumables</strong>
+                          </p>
+                          <ul className="step-consumable-list">
+                            {stepConsumables.map((item) => (
+                              <li key={item.id}>
+                                {item.name}
+                                {item.trackingMode === 'CONTINUOUS'
+                                  ? ' (continuous supply)'
+                                  : ` × ${item.plannedQuantity}`}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                     {checklist.status === 'ACTIVE' && !step.isCompleted && (
                       <button
@@ -508,7 +635,8 @@ function ChecklistDetail() {
                       </button>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             )}
           </section>
@@ -534,8 +662,7 @@ function ChecklistDetail() {
                           </strong>
                           <div className="text-muted">
                             Lot {selection.lotNumber} | Expiry{' '}
-                            {selection.expiry} | Vial {selection.vialId} |
-                            Delivery {selection.deliveryId} | Administered{' '}
+                            {selection.expiry} | Administered{' '}
                             {new Date(
                               selection.administeredAt
                             ).toLocaleString()}
@@ -549,10 +676,10 @@ function ChecklistDetail() {
               {checklist.status === 'ACTIVE' ? (
                 <div>
                   <p className="text-muted">
-                    Select the exact vial(s) for the required dose. Stock is
-                    shown shortest expiry first, then newest delivery; you can
-                    override the order. Each selected vial is marked unavailable
-                    and recorded on this run.
+                    Choose the lot number and pack size to use. Each row records
+                    one unit, so use &ldquo;Add another medication&rdquo; when
+                    more than one unit is needed. The oldest expiry is listed
+                    first.
                   </p>
                   {availableVials.length === 0 ? (
                     <p className="text-muted">
@@ -565,56 +692,91 @@ function ChecklistDetail() {
                         void handleAdminister();
                       }}
                     >
-                      <div className="step-list">
-                        {availableVials.map((vial) => (
-                          <div key={vial.id} className="step-item">
-                            <div>
-                              <strong>{describeVial(vial)}</strong>
-                              <p className="text-muted mb-0">
-                                {vial.delivery?.receivedAt
-                                  ? `Received ${new Date(
-                                      vial.delivery.receivedAt
-                                    ).toLocaleDateString()}`
-                                  : 'Delivery date unavailable'}
-                                {vial.delivery?.supplierReference
-                                  ? ` | Supplier ref ${vial.delivery.supplierReference}`
-                                  : ''}
-                              </p>
-                            </div>
-                            <div>
-                              <label
-                                className="form-label"
-                                htmlFor={`vial-${vial.id}`}
+                      {medicationRows.map((key, index) => (
+                        <div className="form-group" key={index}>
+                          <label
+                            className="form-label"
+                            htmlFor={`medication-row-${index}`}
+                          >
+                            Medication {index + 1}
+                          </label>
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: 'var(--spacing-sm)',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <select
+                              id={`medication-row-${index}`}
+                              className="form-input"
+                              value={key}
+                              onChange={(event) =>
+                                setMedicationRows((current) =>
+                                  current.map((value, i) =>
+                                    i === index ? event.target.value : value
+                                  )
+                                )
+                              }
+                              disabled={administering}
+                            >
+                              <option value="">Select lot and pack size</option>
+                              {vialGroups.map((group) => (
+                                <option key={group.key} value={group.key}>
+                                  {group.label} ({group.packSize}) — lot{' '}
+                                  {group.lotNumber}, expiry {group.expiry} (
+                                  {group.vialIds.length} available)
+                                </option>
+                              ))}
+                            </select>
+                            {medicationRows.length > 1 && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  setMedicationRows((current) =>
+                                    current.filter((_, i) => i !== index)
+                                  )
+                                }
+                                disabled={administering}
                               >
-                                <input
-                                  id={`vial-${vial.id}`}
-                                  aria-label={`Select vial ${vial.id}`}
-                                  type="checkbox"
-                                  checked={selectedVialIds.includes(vial.id)}
-                                  onChange={(event) =>
-                                    setSelectedVialIds((current) =>
-                                      event.target.checked
-                                        ? [...current, vial.id]
-                                        : current.filter((id) => id !== vial.id)
-                                    )
-                                  }
-                                  disabled={administering}
-                                />{' '}
-                                Select
-                              </label>
-                            </div>
+                                Remove
+                              </button>
+                            )}
                           </div>
-                        ))}
-                      </div>
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={administering || selectedVialIds.length === 0}
+                        </div>
+                      ))}
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 'var(--spacing-sm)',
+                          flexWrap: 'wrap',
+                        }}
                       >
-                        {administering
-                          ? 'Recording administration...'
-                          : 'Record administration'}
-                      </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() =>
+                            setMedicationRows((current) => [...current, ''])
+                          }
+                          disabled={administering}
+                        >
+                          Add another medication
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn btn-primary"
+                          disabled={
+                            administering ||
+                            medicationRows.every((key) => key === '')
+                          }
+                        >
+                          {administering
+                            ? 'Recording administration...'
+                            : 'Record administration'}
+                        </button>
+                      </div>
                     </form>
                   )}
                 </div>
@@ -633,79 +795,86 @@ function ChecklistDetail() {
                 Discrete items are deducted when the checklist starts. Continuous
                 supplies (cream/tape) are checked at the end of treatment.
               </p>
-              <ul className="step-list">
-                {runConsumables.map((item) => (
-                  <li key={item.id} className="step-item">
-                    <div>
-                      <strong>{item.name}</strong>
-                      {item.trackingMode === 'CONTINUOUS' ? (
-                        <>
-                          <p className="text-muted mb-0">
-                            Continuous supply
-                            {item.consumable
-                              ? ` — ${item.consumable.stockCount} on hand${
-                                  item.consumable.isInUse
-                                    ? ' (1 currently in use)'
-                                    : ''
-                                }`
-                              : ''}
-                          </p>
-                          {item.enoughForAnotherTreatment === true && (
-                            <p className="text-muted mb-0">
-                              Enough for another treatment: Yes
-                            </p>
+              {consumableGroups.map((group) => (
+                <div key={group.key} className="consumable-group">
+                  <h4 className="consumable-group-title">{group.label}</h4>
+                  <ul className="step-list">
+                    {group.items.map((item) => (
+                      <li key={item.id} className="step-item">
+                        <div>
+                          <strong>{item.name}</strong>
+                          {item.trackingMode === 'CONTINUOUS' ? (
+                            <>
+                              <p className="text-muted mb-0">
+                                Continuous supply
+                                {item.consumable
+                                  ? ` — ${item.consumable.stockCount} on hand${
+                                      item.consumable.isInUse
+                                        ? ' (1 currently in use)'
+                                        : ''
+                                    }`
+                                  : ''}
+                              </p>
+                              {item.enoughForAnotherTreatment === true && (
+                                <p className="text-muted mb-0">
+                                  Enough for another treatment: Yes
+                                </p>
+                              )}
+                              {item.enoughForAnotherTreatment === false && (
+                                <p className="text-muted mb-0">
+                                  Enough for another treatment: No
+                                  {item.unitConsumed
+                                    ? ' (in-use unit marked depleted)'
+                                    : ''}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-muted mb-0">
+                                Planned quantity: {item.plannedQuantity}
+                              </p>
+                              {item.extraQuantity > 0 && (
+                                <p className="text-muted mb-0">
+                                  Extra used: {item.extraQuantity}
+                                </p>
+                              )}
+                            </>
                           )}
-                          {item.enoughForAnotherTreatment === false && (
-                            <p className="text-muted mb-0">
-                              Enough for another treatment: No
-                              {item.unitConsumed
-                                ? ' (in-use unit marked depleted)'
-                                : ''}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-muted mb-0">
-                            Planned quantity: {item.plannedQuantity}
-                          </p>
-                          {item.extraQuantity > 0 && (
-                            <p className="text-muted mb-0">
-                              Extra used: {item.extraQuantity}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                    {checklist.status === 'ACTIVE' &&
-                      item.trackingMode !== 'CONTINUOUS' &&
-                      extraChoice === 'yes' && (
-                        <div className="form-group">
-                          <label
-                            className="form-label"
-                            htmlFor={`extra-quantity-${item.id}`}
-                          >
-                            Extra {item.name} used
-                          </label>
-                          <input
-                            id={`extra-quantity-${item.id}`}
-                            className="form-input"
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={extraQuantities[item.consumableId] ?? ''}
-                            onChange={(event) =>
-                              setExtraQuantities((current) => ({
-                                ...current,
-                                [item.consumableId]: event.target.value,
-                              }))
-                            }
-                          />
                         </div>
-                      )}
-                  </li>
-                ))}
-              </ul>
+                        {checklist.status === 'ACTIVE' &&
+                          item.trackingMode !== 'CONTINUOUS' &&
+                          extraChoice === 'yes' && (
+                            <div className="form-group">
+                              <label
+                                className="form-label"
+                                htmlFor={`extra-quantity-${item.id}`}
+                              >
+                                Extra {item.name} used
+                              </label>
+                              <input
+                                id={`extra-quantity-${item.id}`}
+                                className="form-input"
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={
+                                  extraQuantities[item.consumableId] ?? ''
+                                }
+                                onChange={(event) =>
+                                  setExtraQuantities((current) => ({
+                                    ...current,
+                                    [item.consumableId]: event.target.value,
+                                  }))
+                                }
+                              />
+                            </div>
+                          )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
 
               {checklist.extraConsumablesChecked && (
                 <p className="text-muted">
@@ -951,6 +1120,26 @@ function ChecklistDetail() {
 
         .step-fields {
           margin-top: var(--spacing-sm);
+        }
+
+        .step-consumables,
+        .consumable-group {
+          margin-top: var(--spacing-sm);
+        }
+
+        .step-consumable-list {
+          list-style: disc;
+          margin: var(--spacing-xs) 0 0;
+          padding-left: var(--spacing-lg);
+        }
+
+        .consumable-group + .consumable-group {
+          margin-top: var(--spacing-md);
+        }
+
+        .consumable-group-title {
+          font-size: 0.95rem;
+          margin: var(--spacing-sm) 0 0;
         }
 
         .step-fieldset {

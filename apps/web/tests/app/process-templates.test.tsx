@@ -117,6 +117,7 @@ const template = {
       consumableId: 'consumable-1',
       quantity: 3,
       order: 1,
+      stepOrder: 1,
       consumable: consumables[0],
     },
   ],
@@ -172,6 +173,7 @@ describe('process template pages', () => {
       const items = screen.getAllByRole('listitem');
       expect(items[0]).toHaveTextContent('Confirm patient reference');
       expect(items[1]).toHaveTextContent('Record batch');
+      expect(items[0]).toHaveTextContent('Consumables: Alcohol swab ×3');
       expect(mockedApiRequest).toHaveBeenCalledWith(
         '/process-templates?status=ACTIVE'
       );
@@ -329,11 +331,12 @@ describe('process template pages', () => {
       expect(screen.getByLabelText(/step 1 recordable field 1/i)).toHaveValue(
         'Temperature'
       );
-      expect(screen.getByLabelText(/consumable 1/i)).toHaveValue(
+      expect(screen.getByLabelText(/step 1 consumable 1$/i)).toHaveValue(
         'consumable-1'
       );
-      expect(screen.getByLabelText(/quantity used/i)).toHaveValue(3);
-      expect(screen.getByLabelText(/access order/i)).toHaveValue(1);
+      expect(
+        screen.getByLabelText(/step 1 consumable 1 quantity/i)
+      ).toHaveValue(3);
 
       fireEvent.change(
         screen.getByLabelText(/template description \(optional\)/i),
@@ -356,7 +359,12 @@ describe('process template pages', () => {
               description: null,
               medicationId: null,
               consumables: [
-                { consumableId: 'consumable-1', quantity: 3, order: 1 },
+                {
+                  consumableId: 'consumable-1',
+                  quantity: 3,
+                  order: 1,
+                  stepOrder: 1,
+                },
               ],
               steps: [
                 {
@@ -543,15 +551,15 @@ describe('process template pages', () => {
         target: { value: 'Prepare syringe' },
       });
       fireEvent.click(screen.getByRole('button', { name: /add consumable/i }));
-      fireEvent.change(screen.getByLabelText(/consumable 1/i), {
+      fireEvent.change(screen.getByLabelText(/step 1 consumable 1$/i), {
         target: { value: 'consumable-1' },
       });
-      fireEvent.change(screen.getByLabelText(/quantity used/i), {
-        target: { value: '3' },
-      });
-      fireEvent.change(screen.getByLabelText(/access order/i), {
-        target: { value: '1' },
-      });
+      fireEvent.change(
+        screen.getByLabelText(/step 1 consumable 1 quantity/i),
+        {
+          target: { value: '3' },
+        }
+      );
       fireEvent.click(
         screen.getByRole('button', { name: /create process template/i })
       );
@@ -562,7 +570,12 @@ describe('process template pages', () => {
           body: {
             name: 'Immunoglobulin infusion',
             consumables: [
-              { consumableId: 'consumable-1', quantity: 3, order: 1 },
+              {
+                consumableId: 'consumable-1',
+                quantity: 3,
+                order: 1,
+                stepOrder: 1,
+              },
             ],
             steps: [{ title: 'Prepare syringe', order: 1 }],
           },

@@ -306,6 +306,69 @@ describe('ChecklistsService', () => {
       expectOneTransaction();
     });
 
+    it('copies consumables from the template with their step order', async () => {
+      prismaMocks.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        reference: 'PT-ABC123',
+        status: 'ACTIVE',
+      });
+      prismaMocks.processTemplate.findUnique.mockResolvedValue({
+        id: 'template-1',
+        version: 1,
+        isActive: true,
+        steps: [
+          { title: 'Prepare consumables', description: null, order: 1 },
+        ],
+        consumables: [
+          {
+            consumableId: 'consumable-1',
+            quantity: 2,
+            order: 1,
+            stepOrder: 1,
+            consumable: {
+              name: 'Alcohol swab',
+              trackingMode: 'DISCRETE',
+              isActive: true,
+            },
+          },
+        ],
+      });
+      prismaMocks.checklistRun.create.mockResolvedValue({ id: 'run-1' });
+
+      await service.create(
+        { patientId: 'patient-1', templateId: 'template-1' },
+        clinician,
+        audit
+      );
+
+      expect(prismaMocks.checklistRun.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            consumables: {
+              create: [
+                {
+                  consumableId: 'consumable-1',
+                  name: 'Alcohol swab',
+                  trackingMode: 'DISCRETE',
+                  plannedQuantity: 2,
+                  order: 1,
+                  stepOrder: 1,
+                },
+              ],
+            },
+          }),
+        })
+      );
+      expectAuditEvent({
+        userId: clinician.id,
+        action: 'CREATE_CHECKLIST_RUN',
+        resourceType: 'ChecklistRun',
+        resourceId: 'run-1',
+        checklistRunId: 'run-1',
+        newValues: expect.objectContaining({ consumableCount: 1 }),
+      });
+    });
+
     it('copies recordable fields from template steps onto the run', async () => {
       prismaMocks.patient.findUnique.mockResolvedValue({
         id: 'patient-1',

@@ -16,11 +16,22 @@ import {
   ProcessTemplate,
 } from '../../../lib/checklists';
 
+interface ConsumableRow {
+  consumableId: string;
+  quantity: string;
+}
+
+const emptyConsumable: ConsumableRow = {
+  consumableId: '',
+  quantity: '1',
+};
+
 interface StepRow {
   title: string;
   description: string;
   order: string;
   fields: string[];
+  consumables: ConsumableRow[];
 }
 
 const emptyStep: StepRow = {
@@ -28,19 +39,15 @@ const emptyStep: StepRow = {
   description: '',
   order: '1',
   fields: [],
+  consumables: [],
 };
 
-interface ConsumableRow {
+interface TemplateConsumableInput {
   consumableId: string;
-  quantity: string;
-  order: string;
+  quantity: number;
+  order: number;
+  stepOrder: number;
 }
-
-const emptyConsumable: ConsumableRow = {
-  consumableId: '',
-  quantity: '1',
-  order: '1',
-};
 
 export default function NewProcessTemplatePage() {
   const [name, setName] = useState('');
@@ -48,7 +55,6 @@ export default function NewProcessTemplatePage() {
   const [medicationId, setMedicationId] = useState('');
   const [medications, setMedications] = useState<MedicationOption[]>([]);
   const [consumableOptions, setConsumableOptions] = useState<Consumable[]>([]);
-  const [consumables, setConsumables] = useState<ConsumableRow[]>([]);
   const [steps, setSteps] = useState<StepRow[]>([{ ...emptyStep }]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -140,12 +146,47 @@ export default function NewProcessTemplatePage() {
     );
   };
 
-  const updateConsumableRow = (
-    index: number,
+  const updateStepConsumable = (
+    stepIndex: number,
+    consumableIndex: number,
     patch: Partial<ConsumableRow>
   ) => {
-    setConsumables((current) =>
-      current.map((row, i) => (i === index ? { ...row, ...patch } : row))
+    setSteps((current) =>
+      current.map((step, i) =>
+        i === stepIndex
+          ? {
+              ...step,
+              consumables: step.consumables.map((row, j) =>
+                j === consumableIndex ? { ...row, ...patch } : row
+              ),
+            }
+          : step
+      )
+    );
+  };
+
+  const addStepConsumable = (stepIndex: number) => {
+    setSteps((current) =>
+      current.map((step, i) =>
+        i === stepIndex
+          ? { ...step, consumables: [...step.consumables, { ...emptyConsumable }] }
+          : step
+      )
+    );
+  };
+
+  const removeStepConsumable = (stepIndex: number, consumableIndex: number) => {
+    setSteps((current) =>
+      current.map((step, i) =>
+        i === stepIndex
+          ? {
+              ...step,
+              consumables: step.consumables.filter(
+                (_, j) => j !== consumableIndex
+              ),
+            }
+          : step
+      )
     );
   };
 
@@ -162,42 +203,16 @@ export default function NewProcessTemplatePage() {
       setFormError('Every step needs a title.');
       return;
     }
-    if (steps.some((step) => !Number.isInteger(Number(step.order)))) {
-      setFormError('Step order must be a whole number.');
-      return;
-    }
-    const orderedConsumables = consumables.map((row, index) => ({
-      consumableId: row.consumableId,
-      quantity: Number(row.quantity),
-      order: row.order.trim() === '' ? index + 1 : Number(row.order),
-    }));
     if (
-      orderedConsumables.some(
-        (row) =>
-          !row.consumableId ||
-          !Number.isInteger(row.quantity) ||
-          row.quantity < 1 ||
-          !Number.isInteger(row.order) ||
-          row.order < 1
+      steps.some(
+        (step) => !Number.isInteger(Number(step.order)) || Number(step.order) < 1
       )
     ) {
-      setFormError(
-        'Each consumable needs a selection, a whole-number quantity of 1 or more, and a whole-number order of 1 or more.'
-      );
+      setFormError('Step order must be a whole number of 1 or more.');
       return;
     }
-    if (
-      new Set(orderedConsumables.map((row) => row.consumableId)).size !==
-      orderedConsumables.length
-    ) {
-      setFormError('Each consumable can only appear once.');
-      return;
-    }
-    if (
-      new Set(orderedConsumables.map((row) => row.order)).size !==
-      orderedConsumables.length
-    ) {
-      setFormError('Consumable order numbers must be unique.');
+    if (new Set(steps.map((step) => Number(step.order))).size !== steps.length) {
+      setFormError('Step order numbers must be unique.');
       return;
     }
 
@@ -221,6 +236,38 @@ export default function NewProcessTemplatePage() {
           : {}),
       };
     });
+
+    const orderedConsumables: TemplateConsumableInput[] = [];
+    for (const [index, step] of steps.entries()) {
+      const stepOrder =
+        step.order.trim() === '' ? index + 1 : Number(step.order);
+      for (const row of step.consumables) {
+        const quantity = Number(row.quantity);
+        if (
+          !row.consumableId ||
+          !Number.isInteger(quantity) ||
+          quantity < 1
+        ) {
+          setFormError(
+            `Each consumable on step ${index + 1} needs a selection and a whole-number quantity of 1 or more.`
+          );
+          return;
+        }
+        orderedConsumables.push({
+          consumableId: row.consumableId,
+          quantity,
+          order: orderedConsumables.length + 1,
+          stepOrder,
+        });
+      }
+    }
+    if (
+      new Set(orderedConsumables.map((row) => row.consumableId)).size !==
+      orderedConsumables.length
+    ) {
+      setFormError('Each consumable can only appear once across the template.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -318,108 +365,11 @@ export default function NewProcessTemplatePage() {
             </div>
 
             <fieldset className="step-fieldset">
-              <legend>Consumables</legend>
-              <p className="text-muted">
-                Optional stock items used for this process, in the order the
-                clinician should access them. The quantities are deducted from
-                stock when a checklist starts.
-              </p>
-              {consumables.map((row, index) => (
-                <div className="consumable-row" key={index}>
-                  <div className="form-group">
-                    <label
-                      className="form-label"
-                      htmlFor={`consumable-${index}`}
-                    >
-                      Consumable {index + 1}
-                    </label>
-                    <select
-                      id={`consumable-${index}`}
-                      className="form-input"
-                      value={row.consumableId}
-                      onChange={(event) =>
-                        updateConsumableRow(index, {
-                          consumableId: event.target.value,
-                        })
-                      }
-                    >
-                      <option value="">Select a consumable</option>
-                      {consumableOptions.map((consumable) => (
-                        <option key={consumable.id} value={consumable.id}>
-                          {consumable.name} (in stock: {consumable.stockCount})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label
-                      className="form-label"
-                      htmlFor={`consumable-quantity-${index}`}
-                    >
-                      Quantity used
-                    </label>
-                    <input
-                      id={`consumable-quantity-${index}`}
-                      className="form-input"
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={row.quantity}
-                      onChange={(event) =>
-                        updateConsumableRow(index, {
-                          quantity: event.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label
-                      className="form-label"
-                      htmlFor={`consumable-order-${index}`}
-                    >
-                      Access order
-                    </label>
-                    <input
-                      id={`consumable-order-${index}`}
-                      className="form-input"
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={row.order}
-                      onChange={(event) =>
-                        updateConsumableRow(index, { order: event.target.value })
-                      }
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() =>
-                      setConsumables((current) =>
-                        current.filter((_, i) => i !== index)
-                      )
-                    }
-                  >
-                    Remove consumable {index + 1}
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() =>
-                  setConsumables((current) => [
-                    ...current,
-                    { ...emptyConsumable, order: String(current.length + 1) },
-                  ])
-                }
-              >
-                Add consumable
-              </button>
-            </fieldset>
-
-            <fieldset className="step-fieldset">
               <legend>Steps</legend>
+              <p className="text-muted">
+                Add the consumables expected at each step. Planned quantities
+                are deducted from stock when a checklist starts.
+              </p>
               {steps.map((step, index) => (
                 <div className="step-row" key={index}>
                   <div className="form-group">
@@ -523,6 +473,89 @@ export default function NewProcessTemplatePage() {
                       Add recordable field
                     </button>
                   </div>
+
+                  <div className="form-group">
+                    <span className="form-label">
+                      Step {index + 1} consumables
+                    </span>
+                    <p className="text-muted mb-0">
+                      Optional stock items expected at this step, for example
+                      &ldquo;Consumables: Dressing towel&rdquo;.
+                    </p>
+                    {step.consumables.map((row, consumableIndex) => (
+                      <div
+                        className="consumable-row"
+                        key={consumableIndex}
+                      >
+                        <div className="form-group">
+                          <label
+                            className="form-label"
+                            htmlFor={`step-${index}-consumable-${consumableIndex}`}
+                          >
+                            Step {index + 1} consumable {consumableIndex + 1}
+                          </label>
+                          <select
+                            id={`step-${index}-consumable-${consumableIndex}`}
+                            className="form-input"
+                            value={row.consumableId}
+                            onChange={(event) =>
+                              updateStepConsumable(index, consumableIndex, {
+                                consumableId: event.target.value,
+                              })
+                            }
+                          >
+                            <option value="">Select a consumable</option>
+                            {consumableOptions.map((consumable) => (
+                              <option key={consumable.id} value={consumable.id}>
+                                {consumable.name} (in stock:{' '}
+                                {consumable.stockCount})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="form-group">
+                          <label
+                            className="form-label"
+                            htmlFor={`step-${index}-consumable-${consumableIndex}-quantity`}
+                          >
+                            Step {index + 1} consumable {consumableIndex + 1}{' '}
+                            quantity
+                          </label>
+                          <input
+                            id={`step-${index}-consumable-${consumableIndex}-quantity`}
+                            className="form-input"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={row.quantity}
+                            onChange={(event) =>
+                              updateStepConsumable(index, consumableIndex, {
+                                quantity: event.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() =>
+                            removeStepConsumable(index, consumableIndex)
+                          }
+                        >
+                          Remove step {index + 1} consumable{' '}
+                          {consumableIndex + 1}
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => addStepConsumable(index)}
+                    >
+                      Add consumable to step {index + 1}
+                    </button>
+                  </div>
+
                   {steps.length > 1 && (
                     <button
                       type="button"

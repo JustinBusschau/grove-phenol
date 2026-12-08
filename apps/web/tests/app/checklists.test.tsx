@@ -676,7 +676,9 @@ describe('checklist pages', () => {
       expect(
         await screen.findByText(/Medication Administration/i)
       ).toBeInTheDocument();
-      fireEvent.click(await screen.findByLabelText(/Select vial vial-1/i));
+      fireEvent.change(await screen.findByLabelText(/Medication 1/i), {
+        target: { value: 'var-1:LOT-1' },
+      });
       fireEvent.click(
         screen.getByRole('button', { name: /record administration/i })
       );
@@ -708,6 +710,7 @@ describe('checklist pages', () => {
         plannedQuantity: 3,
         extraQuantity: 0,
         order: 1,
+        stepOrder: 1,
         trackingMode: 'DISCRETE',
         enoughForAnotherTreatment: null,
         unitConsumed: false,
@@ -745,6 +748,9 @@ describe('checklist pages', () => {
       render(<ChecklistDetailPage />);
 
       expect(await screen.findByText('Alcohol swab')).toBeInTheDocument();
+      expect(
+        screen.getByText('Step 1: Record baseline observations')
+      ).toBeInTheDocument();
       const completeButton = screen.getByRole('button', {
         name: /complete checklist/i,
       });

@@ -176,17 +176,6 @@ export default function ProcessTemplatesPage() {
                   )
                 </p>
               )}
-              {template.consumables && template.consumables.length > 0 && (
-                <p className="text-muted mb-0">
-                  Consumables:{' '}
-                  {[...template.consumables]
-                    .sort((a, b) => a.order - b.order)
-                    .map(
-                      (item) => `${item.consumable.name} ×${item.quantity}`
-                    )
-                    .join(', ')}
-                </p>
-              )}
               <h3 className="card-title">Steps</h3>
               {template.steps.length === 0 ? (
                 <p className="text-muted">No steps defined.</p>
@@ -194,16 +183,52 @@ export default function ProcessTemplatesPage() {
                 <ol>
                   {[...template.steps]
                     .sort((a, b) => a.order - b.order)
-                    .map((step) => (
-                      <li key={step.id}>
-                        <strong>{step.title}</strong>
-                        {step.description && (
-                          <p className="text-muted mb-0">{step.description}</p>
-                        )}
-                      </li>
-                    ))}
+                    .map((step) => {
+                      const stepConsumables = [
+                        ...(template.consumables ?? []),
+                      ]
+                        .filter((item) => item.stepOrder === step.order)
+                        .sort((a, b) => a.order - b.order);
+                      return (
+                        <li key={step.id}>
+                          <strong>{step.title}</strong>
+                          {step.description && (
+                            <p className="text-muted mb-0">
+                              {step.description}
+                            </p>
+                          )}
+                          {stepConsumables.length > 0 && (
+                            <p className="text-muted mb-0">
+                              Consumables:{' '}
+                              {stepConsumables
+                                .map(
+                                  (item) =>
+                                    `${item.consumable.name} ×${item.quantity}`
+                                )
+                                .join(', ')}
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
                 </ol>
               )}
+              {(() => {
+                const unassigned = [...(template.consumables ?? [])]
+                  .filter((item) => item.stepOrder == null)
+                  .sort((a, b) => a.order - b.order);
+                if (unassigned.length === 0) {
+                  return null;
+                }
+                return (
+                  <p className="text-muted mb-0">
+                    Consumables not linked to a step:{' '}
+                    {unassigned
+                      .map((item) => `${item.consumable.name} ×${item.quantity}`)
+                      .join(', ')}
+                  </p>
+                );
+              })()}
             </section>
           ))}
         </div>

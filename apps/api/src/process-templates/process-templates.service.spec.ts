@@ -14,6 +14,9 @@ interface PrismaMocks {
   medication: {
     findUnique: jest.Mock;
   };
+  consumable: {
+    findUnique: jest.Mock;
+  };
   processTemplate: {
     findMany: jest.Mock;
     findFirst: jest.Mock;
@@ -45,6 +48,9 @@ describe('ProcessTemplatesService', () => {
     prismaMocks = {
       $transaction: jest.fn(),
       medication: {
+        findUnique: jest.fn(),
+      },
+      consumable: {
         findUnique: jest.fn(),
       },
       processTemplate: {
@@ -344,6 +350,87 @@ describe('ProcessTemplatesService', () => {
 
       expect(prismaMocks.processTemplate.create).not.toHaveBeenCalled();
     });
+
+    it('persists consumables against the step that expects them', async () => {
+      const data = {
+        name: 'Consumable process',
+        steps: [
+          { title: 'Prepare consumables', order: 1 },
+          { title: 'Administer', order: 2 },
+        ],
+        consumables: [
+          { consumableId: 'consumable-1', quantity: 2, order: 1, stepOrder: 1 },
+        ],
+      };
+      const created = {
+        id: 'template-9',
+        name: 'Consumable process',
+        version: 1,
+        isActive: true,
+      };
+
+      prismaMocks.consumable.findUnique.mockResolvedValue({
+        id: 'consumable-1',
+        isActive: true,
+      });
+      prismaMocks.processTemplate.findFirst.mockResolvedValue(null);
+      prismaMocks.processTemplate.updateMany.mockResolvedValue({ count: 0 });
+      prismaMocks.processTemplate.create.mockResolvedValue(created);
+
+      await expect(service.create(data, admin, audit)).resolves.toEqual(
+        created
+      );
+
+      expect(prismaMocks.consumable.findUnique).toHaveBeenCalledWith({
+        where: { id: 'consumable-1' },
+        select: { id: true, isActive: true },
+      });
+      expect(prismaMocks.processTemplate.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            consumables: {
+              create: [
+                {
+                  consumableId: 'consumable-1',
+                  quantity: 2,
+                  order: 1,
+                  stepOrder: 1,
+                },
+              ],
+            },
+          }),
+        })
+      );
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          newValues: expect.objectContaining({ consumableCount: 1 }),
+        }),
+      });
+    });
+
+    it('rejects a consumable assigned to a step that is not part of the template', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Bad consumable step',
+            steps: [{ title: 'Prepare', order: 1 }],
+            consumables: [
+              {
+                consumableId: 'consumable-1',
+                quantity: 1,
+                order: 1,
+                stepOrder: 2,
+              },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prismaMocks.$transaction).not.toHaveBeenCalled();
+      expect(prismaMocks.consumable.findUnique).not.toHaveBeenCalled();
+    });
   });
 
   describe('update', () => {
@@ -460,6 +547,51 @@ describe('ProcessTemplatesService', () => {
           userAgent: audit.userAgent,
         },
       });
+    });
+
+    it('persists consumables with step order when creating the next version', async () => {
+      const expanded = {
+        ...data,
+        consumables: [
+          { consumableId: 'consumable-1', quantity: 1, order: 1, stepOrder: 2 },
+        ],
+      };
+      const created = {
+        id: 'template-3',
+        name: 'SCIg infusion',
+        version: 3,
+        isActive: true,
+        medicationId: 'med-1',
+      };
+
+      prismaMocks.consumable.findUnique.mockResolvedValue({
+        id: 'consumable-1',
+        isActive: true,
+      });
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(existing);
+      prismaMocks.medication.findUnique.mockResolvedValue({ id: 'med-1' });
+      prismaMocks.processTemplate.findFirst.mockResolvedValue({ version: 2 });
+      prismaMocks.processTemplate.updateMany.mockResolvedValue({ count: 1 });
+      prismaMocks.processTemplate.create.mockResolvedValue(created);
+
+      await service.update('template-1', expanded, admin, audit);
+
+      expect(prismaMocks.processTemplate.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            consumables: {
+              create: [
+                {
+                  consumableId: 'consumable-1',
+                  quantity: 1,
+                  order: 1,
+                  stepOrder: 2,
+                },
+              ],
+            },
+          }),
+        })
+      );
     });
 
     it('clears the medication link when medicationId is null', async () => {

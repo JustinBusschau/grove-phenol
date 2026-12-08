@@ -76,6 +76,7 @@ export interface ProcessTemplateConsumable {
   consumableId: string;
   quantity: number;
   order: number;
+  stepOrder?: number | null;
   consumable: Consumable;
 }
 
@@ -86,6 +87,7 @@ export interface ChecklistRunConsumable {
   plannedQuantity: number;
   extraQuantity: number;
   order: number;
+  stepOrder?: number | null;
   trackingMode: ConsumableTrackingMode;
   enoughForAnotherTreatment?: boolean | null;
   unitConsumed?: boolean;

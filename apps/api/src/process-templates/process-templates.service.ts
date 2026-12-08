@@ -78,7 +78,7 @@ export class ProcessTemplatesService {
   ) {
     this.ensureUniqueStepOrders(data.steps);
     this.ensureUniqueFieldOrders(data.steps);
-    this.ensureUniqueConsumableOrders(data.consumables);
+    this.ensureConsumableAssignments(data.steps, data.consumables);
     const medicationId = data.medicationId?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
@@ -125,6 +125,7 @@ export class ProcessTemplatesService {
                     consumableId: consumable.consumableId,
                     quantity: consumable.quantity,
                     order: consumable.order,
+                    stepOrder: consumable.stepOrder ?? null,
                   })),
                 },
               }
@@ -164,7 +165,7 @@ export class ProcessTemplatesService {
   ) {
     this.ensureUniqueStepOrders(data.steps);
     this.ensureUniqueFieldOrders(data.steps);
-    this.ensureUniqueConsumableOrders(data.consumables);
+    this.ensureConsumableAssignments(data.steps, data.consumables);
     const medicationId = data.medicationId?.trim() || null;
 
     return this.prisma.$transaction(async (tx) => {
@@ -227,6 +228,7 @@ export class ProcessTemplatesService {
                     consumableId: consumable.consumableId,
                     quantity: consumable.quantity,
                     order: consumable.order,
+                    stepOrder: consumable.stepOrder ?? null,
                   })),
                 },
               }
@@ -359,8 +361,13 @@ export class ProcessTemplatesService {
     }
   }
 
-  private ensureUniqueConsumableOrders(
-    consumables?: Array<{ consumableId: string; order: number }>
+  private ensureConsumableAssignments(
+    steps: Array<{ order: number }>,
+    consumables?: Array<{
+      consumableId: string;
+      order: number;
+      stepOrder?: number | null;
+    }>
   ) {
     if (!consumables || consumables.length === 0) {
       return;
@@ -374,6 +381,14 @@ export class ProcessTemplatesService {
     const orders = consumables.map((item) => item.order);
     if (new Set(orders).size !== orders.length) {
       throw new BadRequestException('Consumable orders must be unique');
+    }
+    const stepOrders = new Set(steps.map((step) => step.order));
+    for (const item of consumables) {
+      if (item.stepOrder != null && !stepOrders.has(item.stepOrder)) {
+        throw new BadRequestException(
+          `Consumable ${item.consumableId} refers to step ${item.stepOrder}, which is not part of this template`
+        );
+      }
     }
   }
 
