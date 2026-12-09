@@ -3,6 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import {
   getUser,
   isAuthenticated,
@@ -83,69 +89,91 @@ export default function MedicationsPage() {
   };
 
   return (
-    <div className="container">
-      <div className="card mb-4">
-        <div className="card-header">
-          <div>
-            <h1 className="card-title">Medications</h1>
-            <p className="text-muted">
-              Active medications available for process templates. Deactivated
-              medications are hidden.
-            </p>
-          </div>
-          <Link href="/medications/new" className="btn btn-primary">
-            New medication
-          </Link>
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Medications"
+        description="Active medications available for process templates. Deactivated medications are hidden."
+        actions={
+          <Button asChild>
+            <Link href="/medications/new">
+              <Plus aria-hidden="true" />
+              New medication
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card">
-        {loadError && <div className="alert alert-error">{loadError}</div>}
-        {actionError && <div className="alert alert-error">{actionError}</div>}
-        {loading ? (
-          <div className="text-center">Loading medications...</div>
-        ) : medications.length === 0 ? (
-          <p className="text-muted">No active medications found.</p>
-        ) : (
-          <ul className="checklist-list">
-            {medications.map((med) => (
-              <li key={med.id} className="checklist-item">
-                <div>
-                  <strong>{med.name}</strong>
-                  <p className="text-muted mb-0">
-                    {med.concentration} {med.unit}
-                  </p>
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
+      {actionError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      )}
+
+      {loading ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Loading medications...
+        </p>
+      ) : medications.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No active medications found.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {medications.map((med) => (
+            <Card key={med.id}>
+              <CardContent className="space-y-3 pt-4 sm:pt-6">
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-semibold leading-snug">
+                      {med.name}
+                    </h2>
+                    <Badge variant="secondary">
+                      {med.concentration} {med.unit}
+                    </Badge>
+                  </div>
                   {med.description && (
-                    <p className="text-muted mb-0">{med.description}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {med.description}
+                    </p>
                   )}
                   {typeof med._count?.processTemplates === 'number' && (
-                    <p className="text-muted mb-0">
+                    <p className="text-sm text-muted-foreground">
                       Active templates: {med._count.processTemplates}
                     </p>
                   )}
                 </div>
-                <div className="d-flex gap-2">
-                  <Link
-                    href={`/medications/edit?medication=${encodeURIComponent(med.id)}`}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    Edit
-                  </Link>
+
+                <div className="flex flex-wrap gap-2 border-t pt-3">
+                  <Button asChild variant="outline" size="sm">
+                    <Link
+                      href={`/medications/edit?medication=${encodeURIComponent(
+                        med.id
+                      )}`}
+                    >
+                      Edit
+                    </Link>
+                  </Button>
                   {isAdmin && (
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => handleDeactivate(med.id)}
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => void handleDeactivate(med.id)}
                     >
                       Deactivate
-                    </button>
+                    </Button>
                   )}
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

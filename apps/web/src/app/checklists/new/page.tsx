@@ -9,6 +9,19 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getUser,
   isAuthenticated,
@@ -123,157 +136,152 @@ export default function NewChecklistPage() {
   };
 
   return (
-    <div className="container">
-      <div className="checklist-header">
-        <h1>New Infusion Checklist</h1>
-        <Link href="/checklists" className="btn btn-secondary">
-          Back to List
-        </Link>
-      </div>
+    <div className="mx-auto w-full max-w-xl">
+      <PageHeader
+        title="New infusion checklist"
+        description="Choose an existing patient and an active process template."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/checklists">
+              <ArrowLeft aria-hidden="true" />
+              Back to checklists
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card">
-        {loadError && <div className="alert alert-error">{loadError}</div>}
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
 
-        {loading ? (
-          <p className="text-muted">Loading form options...</p>
-        ) : (
-          <form onSubmit={handleSubmit} className="checklist-form">
-            <div className="form-group">
-              <label className="form-label" htmlFor="patientQuery">
-                Find a patient
-              </label>
-              <input
-                id="patientQuery"
-                name="patientQuery"
-                className="form-input"
-                value={patientQuery}
-                onChange={(event) => setPatientQuery(event.target.value)}
-                placeholder="Search by display label or reference"
-                autoComplete="off"
-              />
-              {patients.length === 0 ? (
-                <p className="text-muted">
-                  No active patients exist.{' '}
-                  <Link href="/patients/new">Create a patient</Link> first.
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Loading form options...</p>
+      ) : (
+        <Card>
+          <form onSubmit={handleSubmit}>
+            <CardContent className="space-y-5 pt-4 sm:pt-6">
+              <div className="space-y-2">
+                <Label htmlFor="patientQuery">Find a patient</Label>
+                <Input
+                  id="patientQuery"
+                  name="patientQuery"
+                  value={patientQuery}
+                  onChange={(event) => setPatientQuery(event.target.value)}
+                  placeholder="Search by display label or reference"
+                  autoComplete="off"
+                />
+                {patients.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No active patients exist.{' '}
+                    <Link
+                      href="/patients/new"
+                      className="text-primary underline-offset-4 hover:underline"
+                    >
+                      Create a patient
+                    </Link>{' '}
+                    first.
+                  </p>
+                ) : filteredPatients.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No active patients match that search.{' '}
+                    <Link
+                      href="/patients/new"
+                      className="text-primary underline-offset-4 hover:underline"
+                    >
+                      Create a patient
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  <ul className="max-h-60 divide-y overflow-y-auto rounded-md border">
+                    {filteredPatients.map((patient) => (
+                      <li key={patient.id}>
+                        <label className="flex min-h-touch cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                          <input
+                            type="radio"
+                            name="patientId"
+                            value={patient.id}
+                            checked={patientId === patient.id}
+                            onChange={() => setPatientId(patient.id)}
+                            className="h-4 w-4 accent-primary"
+                          />
+                          <span>
+                            {patient.displayLabel} ({patient.reference})
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {selectedPatient && (
+                  <p className="text-sm text-muted-foreground">
+                    Selected: {selectedPatient.displayLabel} (
+                    {selectedPatient.reference})
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="templateId">Process template</Label>
+                {templates.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No active process templates exist.{' '}
+                    <Link
+                      href="/process-templates/new"
+                      className="text-primary underline-offset-4 hover:underline"
+                    >
+                      Create a process template
+                    </Link>{' '}
+                    first.
+                  </p>
+                ) : (
+                  <NativeSelect
+                    id="templateId"
+                    name="templateId"
+                    value={templateId}
+                    onChange={(event) => setTemplateId(event.target.value)}
+                  >
+                    <option value="">Select a template</option>
+                    {templates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {template.name} (v{template.version})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="notes">Notes (optional)</Label>
+                <Textarea
+                  id="notes"
+                  name="notes"
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  maxLength={1000}
+                  rows={4}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Do not record identifying patient information in notes.
                 </p>
-              ) : filteredPatients.length === 0 ? (
-                <p className="text-muted">
-                  No active patients match that search.{' '}
-                  <Link href="/patients/new">Create a patient</Link>.
-                </p>
-              ) : (
-                <ul className="option-list">
-                  {filteredPatients.map((patient) => (
-                    <li key={patient.id}>
-                      <label>
-                        <input
-                          type="radio"
-                          name="patientId"
-                          value={patient.id}
-                          checked={patientId === patient.id}
-                          onChange={() => setPatientId(patient.id)}
-                        />{' '}
-                        {patient.displayLabel} ({patient.reference})
-                      </label>
-                    </li>
-                  ))}
-                </ul>
+              </div>
+
+              {submitError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{submitError}</AlertDescription>
+                </Alert>
               )}
-              {selectedPatient && (
-                <p className="text-muted">
-                  Selected: {selectedPatient.displayLabel} (
-                  {selectedPatient.reference})
-                </p>
-              )}
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="templateId">
-                Process template
-              </label>
-              {templates.length === 0 ? (
-                <p className="text-muted">
-                  No active process templates exist.{' '}
-                  <Link href="/process-templates/new">
-                    Create a process template
-                  </Link>{' '}
-                  first.
-                </p>
-              ) : (
-                <select
-                  id="templateId"
-                  name="templateId"
-                  className="form-input"
-                  value={templateId}
-                  onChange={(event) => setTemplateId(event.target.value)}
-                >
-                  <option value="">Select a template</option>
-                  {templates.map((template) => (
-                    <option key={template.id} value={template.id}>
-                      {template.name} (v{template.version})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="notes">
-                Notes (optional)
-              </label>
-              <textarea
-                id="notes"
-                name="notes"
-                className="form-input"
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                maxLength={1000}
-                rows={4}
-              />
-              <p className="text-muted">
-                Do not record identifying patient information in notes.
-              </p>
-            </div>
-
-            {submitError && (
-              <div className="alert alert-error">{submitError}</div>
-            )}
-
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Creating...' : 'Create Checklist'}
-            </button>
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? 'Creating...' : 'Create Checklist'}
+              </Button>
+            </CardFooter>
           </form>
-        )}
-      </div>
-
-      <style jsx>{`
-        .checklist-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: var(--spacing-lg);
-        }
-
-        .checklist-form {
-          max-width: 640px;
-        }
-
-        .option-list {
-          list-style: none;
-          margin: var(--spacing-sm) 0 0;
-          max-height: 240px;
-          overflow-y: auto;
-          padding: 0;
-        }
-
-        .option-list li {
-          padding: var(--spacing-xs) 0;
-        }
-      `}</style>
+        </Card>
+      )}
     </div>
   );
 }

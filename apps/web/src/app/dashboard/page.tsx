@@ -2,6 +2,18 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { ClipboardList, Package, UserPlus } from 'lucide-react'
+import { PageHeader } from '@/components/page-header'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import {
   getUser,
   isAuthenticated,
@@ -66,108 +78,91 @@ export default function DashboardPage() {
     fetchMedications()
   }, [push, fetchMedications])
 
-  const handleLogout = () => {
-    logout()
-    push('/login')
-  }
-
   if (!user) {
-    return <div className="text-center">Loading...</div>
+    return (
+      <p className="py-10 text-center text-sm text-muted-foreground">
+        Loading...
+      </p>
+    )
   }
 
   return (
-    <div className="container">
-      <div className="card mb-4">
-        <div className="card-header">
-          <h1 className="card-title">Welcome, {user.firstName}!</h1>
-          <p className="text-muted">Role: {user.role}</p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title={`Welcome, ${user.firstName}!`}
+        description={
+          <span className="inline-flex items-center gap-2">
+            Signed in as {user.email}
+            <Badge variant="secondary">{user.role}</Badge>
+          </span>
+        }
+      />
 
-        <div className="mb-4">
-          <h2>Quick Actions</h2>
-          <div className="d-flex gap-3">
-            <button
-              onClick={() => push('/checklists')}
-              className="btn btn-primary"
-            >
-              New Checklist
-            </button>
-            <button
-              onClick={() => push('/medications')}
-              className="btn btn-secondary"
-            >
-              View Medications
-            </button>
-          </div>
-        </div>
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Quick actions</CardTitle>
+          <CardDescription>
+            Start a checklist, check stock, or add a patient.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-2 sm:grid-cols-3">
+          <Button onClick={() => push('/checklists/new')}>
+            <ClipboardList aria-hidden="true" />
+            New checklist
+          </Button>
+          <Button variant="outline" onClick={() => push('/inventory')}>
+            <Package aria-hidden="true" />
+            Check inventory
+          </Button>
+          <Button variant="outline" onClick={() => push('/patients/new')}>
+            <UserPlus aria-hidden="true" />
+            New patient
+          </Button>
+        </CardContent>
+      </Card>
 
-      <div className="card">
-        <div className="card-header">
-          <h2 className="card-title">Recent Medications</h2>
-        </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent medications</CardTitle>
+          <CardDescription>
+            The medications currently available for checklist runs.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loadError && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertDescription>{loadError}</AlertDescription>
+            </Alert>
+          )}
 
-        {loadError && (
-          <div className="alert alert-error" style={{ margin: '1rem' }}>
-            {loadError}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="text-center">Loading medications...</div>
-        ) : (
-          <div className="medications-grid">
-            {medications.slice(0, 6).map((med) => (
-              <div key={med.id} className="card mb-3">
-                <div className="card-body">
-                  <h3>{med.name}</h3>
-                  <p className="text-muted">{med.description}</p>
-                  <div className="medication-details">
-                    <span className="badge">{med.concentration}</span>
-                    <span className="badge">{med.unit}</span>
+          {loading ? (
+            <p className="text-sm text-muted-foreground">
+              Loading medications...
+            </p>
+          ) : medications.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No medications found.
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {medications.slice(0, 6).map((med) => (
+                <li key={med.id} className="flex flex-col gap-1 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{med.name}</span>
+                    <Badge variant="secondary">{med.concentration}</Badge>
+                    <Badge variant="outline">{med.unit}</Badge>
                   </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="text-center mt-4">
-        <button onClick={handleLogout} className="btn btn-secondary">
-          Logout
-        </button>
-      </div>
-
-      <style jsx>{`
-        .medications-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-          gap: 1rem;
-        }
-
-        .medication-details {
-          display: flex;
-          gap: 0.5rem;
-          margin-top: 0.5rem;
-        }
-
-        .badge {
-          background-color: var(--color-info);
-          color: white;
-          padding: 0.25rem 0.5rem;
-          border-radius: 1rem;
-          font-size: 0.875rem;
-        }
-
-        .d-flex {
-          display: flex;
-        }
-
-        .gap-3 {
-          gap: 0.75rem;
-        }
-      `}</style>
+                  {med.description && (
+                    <span className="text-sm text-muted-foreground">
+                      {med.description}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

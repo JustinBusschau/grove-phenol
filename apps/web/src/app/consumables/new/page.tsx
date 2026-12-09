@@ -3,6 +3,20 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getUser,
   isAuthenticated,
@@ -82,123 +96,121 @@ export default function NewConsumablePage() {
   };
 
   return (
-    <div className="container">
-      <div className="card mb-4">
-        <div className="card-header">
-          <div>
-            <h1 className="card-title">New consumable</h1>
-            <p className="text-muted">
-              Add a single-use item to the stock cupboard.
-            </p>
-          </div>
-          <Link href="/consumables" className="btn btn-secondary">
-            Back to consumables
-          </Link>
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-xl">
+      <PageHeader
+        title="New consumable"
+        description="Add a single-use item to the stock cupboard."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/consumables">
+              <ArrowLeft aria-hidden="true" />
+              Back to consumables
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card">
-        {loadError && <div className="alert alert-error">{loadError}</div>}
-        {!loadError && (
+      {loadError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      ) : (
+        <Card>
           <form onSubmit={handleSubmit} noValidate>
-            {formError && <div className="alert alert-error">{formError}</div>}
-            {submitError && (
-              <div className="alert alert-error">{submitError}</div>
-            )}
+            <CardContent className="space-y-4 pt-4 sm:pt-6">
+              {formError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{formError}</AlertDescription>
+                </Alert>
+              )}
+              {submitError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{submitError}</AlertDescription>
+                </Alert>
+              )}
 
-            <div className="form-group">
-              <label className="form-label" htmlFor="name">
-                Name
-              </label>
-              <input
-                id="name"
-                className="form-input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={120}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="description">
-                Description (optional)
-              </label>
-              <textarea
-                id="description"
-                className="form-input"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                maxLength={500}
-                rows={3}
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="trackingMode">
-                Tracking type
-              </label>
-              <select
-                id="trackingMode"
-                className="form-input"
-                value={trackingMode}
-                onChange={(event) =>
-                  setTrackingMode(
-                    event.target.value as 'DISCRETE' | 'CONTINUOUS'
-                  )
-                }
-                disabled={submitting}
-              >
-                <option value="DISCRETE">Discrete (counted per treatment)</option>
-                <option value="CONTINUOUS">
-                  Continuous supply (cream/tape - in use until depleted)
-                </option>
-              </select>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="stockCount">
-                {trackingMode === 'CONTINUOUS'
-                  ? 'Total units on hand (including any in-use unit)'
-                  : 'Starting stock count'}
-              </label>
-              <input
-                id="stockCount"
-                className="form-input"
-                type="number"
-                min="0"
-                step="1"
-                value={stockCount}
-                onChange={(event) => setStockCount(event.target.value)}
-                required
-              />
-            </div>
-
-            {trackingMode === 'CONTINUOUS' && (
-              <div className="form-group">
-                <label className="form-label" htmlFor="isInUse">
-                  <input
-                    id="isInUse"
-                    type="checkbox"
-                    checked={isInUse}
-                    onChange={(event) => setIsInUse(event.target.checked)}
-                    disabled={submitting}
-                  />{' '}
-                  One unit is currently in use
-                </label>
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input
+                  id="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={120}
+                  required
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Creating...' : 'Create consumable'}
-            </button>
+              <div className="space-y-2">
+                <Label htmlFor="description">Description (optional)</Label>
+                <Textarea
+                  id="description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  maxLength={500}
+                  rows={3}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="trackingMode">Tracking type</Label>
+                <NativeSelect
+                  id="trackingMode"
+                  value={trackingMode}
+                  onChange={(event) =>
+                    setTrackingMode(
+                      event.target.value as 'DISCRETE' | 'CONTINUOUS'
+                    )
+                  }
+                  disabled={submitting}
+                >
+                  <option value="DISCRETE">
+                    Discrete (counted per treatment)
+                  </option>
+                  <option value="CONTINUOUS">
+                    Continuous supply (cream/tape, in use until depleted)
+                  </option>
+                </NativeSelect>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="stockCount">
+                  {trackingMode === 'CONTINUOUS'
+                    ? 'Total units on hand (including any in-use unit)'
+                    : 'Starting stock count'}
+                </Label>
+                <Input
+                  id="stockCount"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={stockCount}
+                  onChange={(event) => setStockCount(event.target.value)}
+                  required
+                />
+              </div>
+
+              {trackingMode === 'CONTINUOUS' && (
+                <div className="flex min-h-[44px] items-center gap-2">
+                  <Checkbox
+                    id="isInUse"
+                    checked={isInUse}
+                    onCheckedChange={(checked) => setIsInUse(checked === true)}
+                    disabled={submitting}
+                  />
+                  <Label htmlFor="isInUse" className="font-normal">
+                    One unit is currently in use
+                  </Label>
+                </div>
+              )}
+            </CardContent>
+            <CardFooter>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? 'Creating...' : 'Create consumable'}
+              </Button>
+            </CardFooter>
           </form>
-        )}
-      </div>
+        </Card>
+      )}
     </div>
   );
 }

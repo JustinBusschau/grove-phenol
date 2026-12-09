@@ -3,6 +3,17 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   getUser,
   isAuthenticated,
@@ -85,198 +96,188 @@ export default function ProcessTemplatesPage() {
   };
 
   return (
-    <div className="container">
-      <div className="checklist-header">
-        <h1>Process Templates</h1>
-        <Link href="/process-templates/new" className="btn btn-primary">
-          New Process Template
-        </Link>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Process templates"
+        description="Versioned process definitions for infusion checklists."
+        actions={
+          <Button asChild>
+            <Link href="/process-templates/new">
+              <Plus aria-hidden="true" />
+              New process template
+            </Link>
+          </Button>
+        }
+      />
 
       <div
-        className="template-filters"
+        className="mb-4 flex gap-2"
         role="group"
         aria-label="Template status"
       >
-        <button
+        <Button
           type="button"
-          className={`btn btn-sm ${
-            status === 'ACTIVE' ? 'btn-primary' : 'btn-secondary'
-          }`}
+          size="sm"
+          variant={status === 'ACTIVE' ? 'default' : 'outline'}
           aria-pressed={status === 'ACTIVE'}
           onClick={() => setStatus('ACTIVE')}
         >
           Active
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className={`btn btn-sm ${
-            status === 'ARCHIVED' ? 'btn-primary' : 'btn-secondary'
-          }`}
+          size="sm"
+          variant={status === 'ARCHIVED' ? 'default' : 'outline'}
           aria-pressed={status === 'ARCHIVED'}
           onClick={() => setStatus('ARCHIVED')}
         >
           Archived
-        </button>
+        </Button>
       </div>
 
-      {loadError && <div className="alert alert-error">{loadError}</div>}
-      {actionError && <div className="alert alert-error">{actionError}</div>}
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
+      {actionError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      )}
       {actionMessage && (
-        <div className="alert alert-success">{actionMessage}</div>
+        <Alert variant="success" className="mb-4">
+          <AlertDescription>{actionMessage}</AlertDescription>
+        </Alert>
       )}
 
       {loading ? (
-        <p className="text-muted">Loading process templates...</p>
+        <p className="text-sm text-muted-foreground">
+          Loading process templates...
+        </p>
       ) : templates.length === 0 ? (
-        <p className="text-muted">
+        <p className="text-sm text-muted-foreground">
           {status === 'ACTIVE'
             ? 'No active process templates found. '
             : 'No archived process templates found. '}
-          <Link href="/process-templates/new">Create a process template</Link>.
+          <Link
+            href="/process-templates/new"
+            className="text-primary underline-offset-4 hover:underline"
+          >
+            Create a process template
+          </Link>
+          .
         </p>
       ) : (
-        <div className="template-list">
+        <div className="space-y-4">
           {templates.map((template) => (
-            <section className="card" key={template.id}>
-              <div className="detail-header">
-                <h2 className="card-title">
-                  {template.name} (v{template.version})
-                </h2>
-                <div className="template-actions">
-                  {status === 'ACTIVE' && isAdmin && (
-                    <Link
-                      href={`/process-templates/edit?template=${encodeURIComponent(
-                        template.id
-                      )}`}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Edit
-                    </Link>
-                  )}
-                  {status === 'ACTIVE' && isAdmin && (
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => handleArchive(template.id)}
-                    >
-                      Archive
-                    </button>
-                  )}
-                  <span className="badge">{status}</span>
+            <Card key={template.id}>
+              <CardHeader>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <CardTitle>
+                    {template.name} (v{template.version})
+                  </CardTitle>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {status === 'ACTIVE' && isAdmin && (
+                      <Button asChild variant="outline" size="sm">
+                        <Link
+                          href={`/process-templates/edit?template=${encodeURIComponent(
+                            template.id
+                          )}`}
+                        >
+                          Edit
+                        </Link>
+                      </Button>
+                    )}
+                    {status === 'ACTIVE' && isAdmin && (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => handleArchive(template.id)}
+                      >
+                        Archive
+                      </Button>
+                    )}
+                    <Badge variant="secondary">{status}</Badge>
+                  </div>
                 </div>
-              </div>
-              {template.description && (
-                <p className="text-muted">{template.description}</p>
-              )}
-              {template.medication && (
-                <p className="text-muted mb-0">
-                  Medication: {template.medication.name} (
-                  {template.medication.concentration} {template.medication.unit}
-                  )
-                </p>
-              )}
-              <h3 className="card-title">Steps</h3>
-              {template.steps.length === 0 ? (
-                <p className="text-muted">No steps defined.</p>
-              ) : (
-                <ol>
-                  {[...template.steps]
-                    .sort((a, b) => a.order - b.order)
-                    .map((step) => {
-                      const stepConsumables = [
-                        ...(template.consumables ?? []),
-                      ]
-                        .filter((item) => item.stepOrder === step.order)
-                        .sort((a, b) => a.order - b.order);
-                      return (
-                        <li key={step.id}>
-                          <strong>{step.title}</strong>
-                          {step.description && (
-                            <p className="text-muted mb-0">
-                              {step.description}
-                            </p>
-                          )}
-                          {stepConsumables.length > 0 && (
-                            <p className="text-muted mb-0">
-                              Consumables:{' '}
-                              {stepConsumables
-                                .map(
-                                  (item) =>
-                                    `${item.consumable.name} ×${item.quantity}`
-                                )
-                                .join(', ')}
-                            </p>
-                          )}
-                        </li>
-                      );
-                    })}
-                </ol>
-              )}
-              {(() => {
-                const unassigned = [...(template.consumables ?? [])]
-                  .filter((item) => item.stepOrder == null)
-                  .sort((a, b) => a.order - b.order);
-                if (unassigned.length === 0) {
-                  return null;
-                }
-                return (
-                  <p className="text-muted mb-0">
-                    Consumables not linked to a step:{' '}
-                    {unassigned
-                      .map((item) => `${item.consumable.name} ×${item.quantity}`)
-                      .join(', ')}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {template.description && (
+                  <p className="text-sm text-muted-foreground">
+                    {template.description}
                   </p>
-                );
-              })()}
-            </section>
+                )}
+                {template.medication && (
+                  <p className="text-sm text-muted-foreground">
+                    Medication: {template.medication.name} (
+                    {template.medication.concentration}{' '}
+                    {template.medication.unit})
+                  </p>
+                )}
+                <h3 className="text-sm font-semibold">Steps</h3>
+                {template.steps.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No steps defined.
+                  </p>
+                ) : (
+                  <ol className="list-decimal space-y-2 pl-5 text-sm">
+                    {[...template.steps]
+                      .sort((a, b) => a.order - b.order)
+                      .map((step) => {
+                        const stepConsumables = [
+                          ...(template.consumables ?? []),
+                        ]
+                          .filter((item) => item.stepOrder === step.order)
+                          .sort((a, b) => a.order - b.order);
+                        return (
+                          <li key={step.id}>
+                            <strong>{step.title}</strong>
+                            {step.description && (
+                              <p className="text-muted-foreground">
+                                {step.description}
+                              </p>
+                            )}
+                            {stepConsumables.length > 0 && (
+                              <p className="text-muted-foreground">
+                                Consumables:{' '}
+                                {stepConsumables
+                                  .map(
+                                    (item) =>
+                                      `${item.consumable.name} ×${item.quantity}`
+                                  )
+                                  .join(', ')}
+                              </p>
+                            )}
+                          </li>
+                        );
+                      })}
+                  </ol>
+                )}
+                {(() => {
+                  const unassigned = [...(template.consumables ?? [])]
+                    .filter((item) => item.stepOrder == null)
+                    .sort((a, b) => a.order - b.order);
+                  if (unassigned.length === 0) {
+                    return null;
+                  }
+                  return (
+                    <p className="text-sm text-muted-foreground">
+                      Consumables not linked to a step:{' '}
+                      {unassigned
+                        .map(
+                          (item) => `${item.consumable.name} ×${item.quantity}`
+                        )
+                        .join(', ')}
+                    </p>
+                  );
+                })()}
+              </CardContent>
+            </Card>
           ))}
         </div>
       )}
-
-      <style jsx>{`
-        .checklist-header,
-        .detail-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: var(--spacing-sm);
-          margin-bottom: var(--spacing-lg);
-        }
-
-        .template-filters {
-          display: flex;
-          gap: var(--spacing-sm);
-          margin-bottom: var(--spacing-md);
-        }
-
-        .template-list {
-          display: grid;
-          gap: var(--spacing-md);
-        }
-
-        .badge {
-          background-color: var(--color-info);
-          color: white;
-          padding: var(--spacing-xs) var(--spacing-sm);
-          border-radius: var(--border-radius);
-          font-size: 0.875rem;
-        }
-
-        .template-actions {
-          display: flex;
-          align-items: center;
-          gap: var(--spacing-sm);
-        }
-
-        @media (max-width: 768px) {
-          .checklist-header,
-          .detail-header {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-        }
-      `}</style>
     </div>
   );
 }

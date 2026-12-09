@@ -14,6 +14,7 @@ describe('RootLayout', () => {
     )
 
     expect(html).toContain('Phenol')
+    expect(html).toContain('href="/dashboard"')
     expect(html).toContain('Page content')
     expect(html).toContain('Clinical safety first.')
   })

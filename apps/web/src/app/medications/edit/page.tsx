@@ -9,6 +9,22 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getUser,
   isAuthenticated,
@@ -363,395 +379,421 @@ function EditMedication() {
   };
 
   return (
-    <div className="container">
-      <div className="card mb-4">
-        <div className="card-header">
-          <div>
-            <h1 className="card-title">Edit medication</h1>
-            <p className="text-muted">
-              Update medication details, pack-size variants, and physical stock
-              deliveries.
-            </p>
-          </div>
-          <Link href="/medications" className="btn btn-secondary">
-            Back to medications
-          </Link>
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Edit medication"
+        description="Update medication details, pack-size variants, and physical stock deliveries."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/medications">
+              <ArrowLeft aria-hidden="true" />
+              Back to medications
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card mb-4">
-        {loadError && <div className="alert alert-error">{loadError}</div>}
-        {loading ? (
-          <div className="text-center">Loading medication...</div>
-        ) : (
-          <form onSubmit={handleSubmit}>
-            {formError && <div className="alert alert-error">{formError}</div>}
-            {submitError && (
-              <div className="alert alert-error">{submitError}</div>
-            )}
-            <div className="form-group">
-              <label className="form-label" htmlFor="name">
-                Name
-              </label>
-              <input
-                id="name"
-                className="form-control"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={120}
-                required
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="description">
-                Description (optional)
-              </label>
-              <textarea
-                id="description"
-                className="form-control"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                maxLength={1000}
-                rows={3}
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="concentration">
-                Concentration
-              </label>
-              <input
-                id="concentration"
-                className="form-control"
-                value={concentration}
-                onChange={(e) => setConcentration(e.target.value)}
-                maxLength={120}
-                required
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="unit">
-                Unit
-              </label>
-              <input
-                id="unit"
-                className="form-control"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-                maxLength={32}
-                required
-              />
-            </div>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting || !medicationId}
-            >
-              {submitting ? 'Saving...' : 'Save changes'}
-            </button>
-          </form>
-        )}
-      </div>
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
+
+      <Card className="mb-4">
+        <CardContent className="pt-4 sm:pt-6">
+          {loading ? (
+            <p className="text-center text-sm text-muted-foreground">
+              Loading medication...
+            </p>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {formError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{formError}</AlertDescription>
+                </Alert>
+              )}
+              {submitError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{submitError}</AlertDescription>
+                </Alert>
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={120}
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="description">Description (optional)</Label>
+                <Textarea
+                  id="description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="concentration">Concentration</Label>
+                <Input
+                  id="concentration"
+                  value={concentration}
+                  onChange={(e) => setConcentration(e.target.value)}
+                  maxLength={120}
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="unit">Unit</Label>
+                <Input
+                  id="unit"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  maxLength={32}
+                  required
+                />
+              </div>
+
+              <Button
+                type="submit"
+                disabled={submitting || !medicationId}
+              >
+                {submitting ? 'Saving...' : 'Save changes'}
+              </Button>
+            </form>
+          )}
+        </CardContent>
+      </Card>
 
       {!loading && !loadError && (
         <>
-          <div className="card mb-4">
-            <div className="card-header">
-              <h2 className="card-title">Pack-size variants</h2>
-            </div>
-            <p className="text-muted">
-              Variants define pack sizes only. Editing a variant corrects its
-              label and pack size everywhere, including existing stock and
-              deliveries. Lot, expiry and quantities are unchanged; completed
-              checklist snapshots keep the values recorded at administration.
-            </p>
-            {variantError && (
-              <div className="alert alert-error">{variantError}</div>
-            )}
-            {variants.length === 0 ? (
-              <p className="text-muted">No active variants.</p>
-            ) : (
-              <ul className="checklist-list">
-                {variants.map((variant) => (
-                  <li key={variant.id} className="checklist-item">
-                    <div>
-                      <strong>{variant.label}</strong>
-                      <div className="text-muted">
-                        Pack size: {variant.packSize}
-                      </div>
-                    </div>
-                    {isAdmin && (
-                      <div className="d-flex gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          aria-label={`Edit variant ${variant.label}`}
-                          onClick={() => startVariantEdit(variant)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleVariantDeactivate(variant.id)}
-                        >
-                          Deactivate
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle>Pack-size variants</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Variants define pack sizes only. Editing a variant corrects its
+                label and pack size everywhere, including existing stock and
+                deliveries. Lot, expiry and quantities are unchanged, and
+                completed checklist snapshots keep the values recorded at
+                administration.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {variantError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{variantError}</AlertDescription>
+                </Alert>
+              )}
 
-            {editingVariantId && (
-              <form onSubmit={handleUpdateVariant} className="mt-2">
-                <h3>Edit variant</h3>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="variant-label">
-                    Variant label
-                  </label>
-                  <input
-                    id="variant-label"
-                    className="form-control"
-                    value={variantDraft.label}
-                    maxLength={120}
-                    onChange={(e) =>
-                      setVariantDraft({
-                        ...variantDraft,
-                        label: e.target.value,
-                      })
-                    }
-                    required
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="variant-pack-size">
-                    Variant pack size
-                  </label>
-                  <input
-                    id="variant-pack-size"
-                    className="form-control"
-                    value={variantDraft.packSize}
-                    maxLength={64}
-                    onChange={(e) =>
-                      setVariantDraft({
-                        ...variantDraft,
-                        packSize: e.target.value,
-                      })
-                    }
-                    required
-                  />
-                </div>
-                <div className="d-flex gap-2">
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={savingVariant}
-                  >
-                    {savingVariant ? 'Saving...' : 'Save variant'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={cancelVariantEdit}
-                    disabled={savingVariant}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <hr />
-            <h3>Add variant</h3>
-            <form onSubmit={handleAddVariant}>
-              <div className="d-flex gap-2" style={{ flexWrap: 'wrap' }}>
-                <input
-                  className="form-control"
-                  placeholder="Label (e.g. 10 mL vial)"
-                  value={newVariant.label}
-                  onChange={(e) =>
-                    setNewVariant({ ...newVariant, label: e.target.value })
-                  }
-                />
-                <input
-                  className="form-control"
-                  placeholder="Pack size (e.g. 10mL)"
-                  value={newVariant.packSize}
-                  onChange={(e) =>
-                    setNewVariant({ ...newVariant, packSize: e.target.value })
-                  }
-                />
-              </div>
-              <button type="submit" className="btn btn-primary mt-2">
-                Add variant
-              </button>
-            </form>
-          </div>
-
-          <div className="card mb-4">
-            <div className="card-header">
-              <h2 className="card-title">Record stock delivery</h2>
-            </div>
-            <p className="text-muted">
-              Record physical vials as received. Each quantity creates
-              individual vial records with lot and expiry.
-            </p>
-            {stockError && (
-              <div className="alert alert-error">{stockError}</div>
-            )}
-            <form onSubmit={handleAddDelivery}>
-              <div className="d-flex gap-2" style={{ flexWrap: 'wrap' }}>
-                <input
-                  className="form-control"
-                  type="date"
-                  aria-label="Delivery received date"
-                  value={newDelivery.receivedAt}
-                  onChange={(e) =>
-                    setNewDelivery({
-                      ...newDelivery,
-                      receivedAt: e.target.value,
-                    })
-                  }
-                />
-                <input
-                  className="form-control"
-                  placeholder="Supplier reference (optional)"
-                  aria-label="Supplier reference"
-                  value={newDelivery.supplierReference}
-                  onChange={(e) =>
-                    setNewDelivery({
-                      ...newDelivery,
-                      supplierReference: e.target.value,
-                    })
-                  }
-                />
-                <select
-                  className="form-control"
-                  aria-label="Delivery variant"
-                  value={newDelivery.variantId}
-                  onChange={(e) =>
-                    setNewDelivery({
-                      ...newDelivery,
-                      variantId: e.target.value,
-                    })
-                  }
-                >
-                  <option value="">Select variant</option>
+              {variants.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No active variants.
+                </p>
+              ) : (
+                <ul className="divide-y rounded-md border">
                   {variants.map((variant) => (
-                    <option key={variant.id} value={variant.id}>
-                      {variant.label} ({variant.packSize})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className="form-control"
-                  placeholder="Lot number"
-                  aria-label="Delivery lot number"
-                  value={newDelivery.lotNumber}
-                  onChange={(e) =>
-                    setNewDelivery({
-                      ...newDelivery,
-                      lotNumber: e.target.value,
-                    })
-                  }
-                />
-                <input
-                  className="form-control"
-                  placeholder="Expiry (MM/YYYY or YYYY-MM-DD)"
-                  aria-label="Delivery expiry"
-                  value={newDelivery.expiry}
-                  onChange={(e) =>
-                    setNewDelivery({ ...newDelivery, expiry: e.target.value })
-                  }
-                />
-                <input
-                  className="form-control"
-                  type="number"
-                  min={1}
-                  aria-label="Delivery quantity"
-                  value={newDelivery.quantity}
-                  onChange={(e) =>
-                    setNewDelivery({ ...newDelivery, quantity: e.target.value })
-                  }
-                />
-              </div>
-              <button type="submit" className="btn btn-primary mt-2">
-                Record delivery
-              </button>
-            </form>
-          </div>
-
-          <div className="card">
-            <div className="card-header">
-              <h2 className="card-title">Available stock vials</h2>
-            </div>
-            {availableVials.length === 0 ? (
-              <p className="text-muted">No available vials in stock.</p>
-            ) : (
-              <ul className="checklist-list">
-                {availableVials.map((vial) => (
-                  <li key={vial.id} className="checklist-item">
-                    <div>
-                      <strong>
-                        {vial.variant?.label ?? vial.variantId} (
-                        {vial.variant?.packSize ?? 'unknown size'})
-                      </strong>
-                      <div className="text-muted">
-                        Lot {vial.lotNumber} | Expiry {vial.expiry}
-                        {vial.delivery?.receivedAt
-                          ? ` | Received ${new Date(
-                              vial.delivery.receivedAt
-                            ).toLocaleDateString()}`
-                          : ''}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleVialAvailability(vial.id, false)}
+                    <li
+                      key={variant.id}
+                      className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      Mark unavailable
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {deliveries.length > 0 && (
-              <>
-                <hr />
-                <h3>Deliveries</h3>
-                <ul className="checklist-list">
-                  {deliveries.map((delivery) => (
-                    <li key={delivery.id} className="checklist-item">
-                      <div>
-                        <strong>
-                          Received{' '}
-                          {new Date(delivery.receivedAt).toLocaleDateString()}
-                        </strong>
-                        <div className="text-muted">
-                          {delivery.supplierReference
-                            ? `Supplier ref: ${delivery.supplierReference} | `
-                            : ''}
-                          {delivery.vials.length} vial
-                          {delivery.vials.length === 1 ? '' : 's'}
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">{variant.label}</p>
+                        <p className="text-sm text-muted-foreground">
+                          Pack size: {variant.packSize}
+                        </p>
+                      </div>
+                      {isAdmin && (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Edit variant ${variant.label}`}
+                            onClick={() => startVariantEdit(variant)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleVariantDeactivate(variant.id)}
+                          >
+                            Deactivate
+                          </Button>
                         </div>
-                        <div className="text-muted">
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {editingVariantId && (
+                <form
+                  onSubmit={handleUpdateVariant}
+                  className="space-y-3 rounded-md border bg-muted/40 p-3"
+                >
+                  <h3 className="text-sm font-semibold">Edit variant</h3>
+                  <div className="space-y-2">
+                    <Label htmlFor="variant-label">Variant label</Label>
+                    <Input
+                      id="variant-label"
+                      value={variantDraft.label}
+                      maxLength={120}
+                      onChange={(e) =>
+                        setVariantDraft({
+                          ...variantDraft,
+                          label: e.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="variant-pack-size">
+                      Variant pack size
+                    </Label>
+                    <Input
+                      id="variant-pack-size"
+                      value={variantDraft.packSize}
+                      maxLength={64}
+                      onChange={(e) =>
+                        setVariantDraft({
+                          ...variantDraft,
+                          packSize: e.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={savingVariant}
+                    >
+                      {savingVariant ? 'Saving...' : 'Save variant'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={cancelVariantEdit}
+                      disabled={savingVariant}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              <Separator />
+
+              <form onSubmit={handleAddVariant} className="space-y-3">
+                <h3 className="text-sm font-semibold">Add variant</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input
+                    placeholder="Label (e.g. 10 mL vial)"
+                    value={newVariant.label}
+                    onChange={(e) =>
+                      setNewVariant({ ...newVariant, label: e.target.value })
+                    }
+                  />
+                  <Input
+                    placeholder="Pack size (e.g. 10mL)"
+                    value={newVariant.packSize}
+                    onChange={(e) =>
+                      setNewVariant({ ...newVariant, packSize: e.target.value })
+                    }
+                  />
+                </div>
+                <Button type="submit">Add variant</Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle>Record stock delivery</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Record physical vials as received. Each quantity creates
+                individual vial records with lot and expiry.
+              </p>
+            </CardHeader>
+            <CardContent>
+              {stockError && (
+                <Alert variant="destructive" className="mb-4">
+                  <AlertDescription>{stockError}</AlertDescription>
+                </Alert>
+              )}
+              <form onSubmit={handleAddDelivery} className="space-y-3">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Input
+                    type="date"
+                    aria-label="Delivery received date"
+                    value={newDelivery.receivedAt}
+                    onChange={(e) =>
+                      setNewDelivery({
+                        ...newDelivery,
+                        receivedAt: e.target.value,
+                      })
+                    }
+                  />
+                  <Input
+                    placeholder="Supplier reference (optional)"
+                    aria-label="Supplier reference"
+                    value={newDelivery.supplierReference}
+                    onChange={(e) =>
+                      setNewDelivery({
+                        ...newDelivery,
+                        supplierReference: e.target.value,
+                      })
+                    }
+                  />
+                  <NativeSelect
+                    aria-label="Delivery variant"
+                    value={newDelivery.variantId}
+                    onChange={(e) =>
+                      setNewDelivery({
+                        ...newDelivery,
+                        variantId: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="">Select variant</option>
+                    {variants.map((variant) => (
+                      <option key={variant.id} value={variant.id}>
+                        {variant.label} ({variant.packSize})
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  <Input
+                    placeholder="Lot number"
+                    aria-label="Delivery lot number"
+                    value={newDelivery.lotNumber}
+                    onChange={(e) =>
+                      setNewDelivery({
+                        ...newDelivery,
+                        lotNumber: e.target.value,
+                      })
+                    }
+                  />
+                  <Input
+                    placeholder="Expiry (MM/YYYY or YYYY-MM-DD)"
+                    aria-label="Delivery expiry"
+                    value={newDelivery.expiry}
+                    onChange={(e) =>
+                      setNewDelivery({ ...newDelivery, expiry: e.target.value })
+                    }
+                  />
+                  <Input
+                    type="number"
+                    min={1}
+                    aria-label="Delivery quantity"
+                    value={newDelivery.quantity}
+                    onChange={(e) =>
+                      setNewDelivery({
+                        ...newDelivery,
+                        quantity: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <Button type="submit">Record delivery</Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Available stock vials</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {availableVials.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No available vials in stock.
+                </p>
+              ) : (
+                <ul className="divide-y rounded-md border">
+                  {availableVials.map((vial) => (
+                    <li
+                      key={vial.id}
+                      className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">
+                          {vial.variant?.label ?? vial.variantId} (
+                          {vial.variant?.packSize ?? 'unknown size'})
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          Lot {vial.lotNumber} | Expiry {vial.expiry}
+                          {vial.delivery?.receivedAt
+                            ? ` | Received ${new Date(
+                                vial.delivery.receivedAt
+                              ).toLocaleDateString()}`
+                            : ''}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleVialAvailability(vial.id, false)}
+                      >
+                        Mark unavailable
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {deliveries.length > 0 && (
+                <>
+                  <Separator />
+                  <h3 className="text-sm font-semibold">Deliveries</h3>
+                  <ul className="divide-y rounded-md border">
+                    {deliveries.map((delivery) => (
+                      <li key={delivery.id} className="space-y-1 px-3 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold">
+                            Received{' '}
+                            {new Date(
+                              delivery.receivedAt
+                            ).toLocaleDateString()}
+                          </p>
+                          <Badge variant="secondary">
+                            {delivery.vials.length} vial
+                            {delivery.vials.length === 1 ? '' : 's'}
+                          </Badge>
+                        </div>
+                        {delivery.supplierReference && (
+                          <p className="text-sm text-muted-foreground">
+                            Supplier ref: {delivery.supplierReference}
+                          </p>
+                        )}
+                        <p className="text-sm text-muted-foreground">
                           {delivery.vials
                             .map(
                               (vial) =>
                                 `${vial.variant?.packSize ?? 'vial'} ${vial.lotNumber} ${vial.expiry}${vial.isAvailable ? '' : ' (unavailable)'}`
                             )
-                            .join('; ')}
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
+                            .join(', ')}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </CardContent>
+          </Card>
         </>
       )}
     </div>
@@ -760,7 +802,13 @@ function EditMedication() {
 
 export default function EditMedicationPage() {
   return (
-    <Suspense fallback={<div className="text-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <p className="py-10 text-center text-sm text-muted-foreground">
+          Loading...
+        </p>
+      }
+    >
       <EditMedication />
     </Suspense>
   );

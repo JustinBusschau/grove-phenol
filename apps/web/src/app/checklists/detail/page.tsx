@@ -3,6 +3,21 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getUser,
   isAuthenticated,
@@ -329,7 +344,9 @@ function ChecklistDetail() {
         return;
       }
       if (!extraReason.trim()) {
-        setActionError('A reason is required when extra consumables were used.');
+        setActionError(
+          'A reason is required when extra consumables were used.'
+        );
         return;
       }
       payload = {
@@ -442,737 +459,677 @@ function ChecklistDetail() {
   }
 
   return (
-    <div className="container">
-      <div className="checklist-header">
-        <h1>Checklist Details</h1>
-        <Link href="/checklists" className="btn btn-secondary">
-          Back to List
-        </Link>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Checklist details"
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/checklists">
+              <ArrowLeft aria-hidden="true" />
+              Back to checklists
+            </Link>
+          </Button>
+        }
+      />
 
       {!checklistId && (
-        <div className="alert alert-warning">
-          No checklist was selected. Choose one from the checklist list.
-        </div>
+        <Alert variant="warning" className="mb-4">
+          <AlertDescription>
+            No checklist was selected. Choose one from the checklist list.
+          </AlertDescription>
+        </Alert>
       )}
 
-      {loadError && <div className="alert alert-error">{loadError}</div>}
-      {actionError && <div className="alert alert-error">{actionError}</div>}
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
+      {actionError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      )}
       {actionMessage && (
-        <div className="alert alert-success">{actionMessage}</div>
+        <Alert variant="success" className="mb-4">
+          <AlertDescription>{actionMessage}</AlertDescription>
+        </Alert>
       )}
 
       {loading && checklistId && (
-        <div className="text-center">Loading checklist details...</div>
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Loading checklist details...
+        </p>
       )}
 
       {checklist && (
-        <>
-          <section className="card">
-            <div className="detail-header">
-              <h2 className="card-title">{checklist.patient.displayLabel}</h2>
-              <span className="badge">{checklist.status}</span>
-            </div>
-            <dl className="detail-grid">
-              <dt>Patient reference</dt>
-              <dd>{checklist.patient.reference}</dd>
-              <dt>Process template</dt>
-              <dd>
-                {checklist.template.name} (v{checklist.template.version})
-              </dd>
-              <dt>Clinician</dt>
-              <dd>{formatName(checklist.clinician)}</dd>
-              <dt>Created</dt>
-              <dd>{new Date(checklist.createdAt).toLocaleString()}</dd>
-              {checklist.startedAt && (
-                <>
-                  <dt>Started</dt>
-                  <dd>{new Date(checklist.startedAt).toLocaleString()}</dd>
-                </>
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <CardTitle>{checklist.patient.displayLabel}</CardTitle>
+                <Badge variant="secondary">{checklist.status}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
+                <dt className="font-semibold">Patient reference</dt>
+                <dd>{checklist.patient.reference}</dd>
+                <dt className="font-semibold">Process template</dt>
+                <dd>
+                  {checklist.template.name} (v{checklist.template.version})
+                </dd>
+                <dt className="font-semibold">Clinician</dt>
+                <dd>{formatName(checklist.clinician)}</dd>
+                <dt className="font-semibold">Created</dt>
+                <dd>{new Date(checklist.createdAt).toLocaleString()}</dd>
+                {checklist.startedAt && (
+                  <>
+                    <dt className="font-semibold">Started</dt>
+                    <dd>{new Date(checklist.startedAt).toLocaleString()}</dd>
+                  </>
+                )}
+                {checklist.completedAt && (
+                  <>
+                    <dt className="font-semibold">Completed</dt>
+                    <dd>{new Date(checklist.completedAt).toLocaleString()}</dd>
+                  </>
+                )}
+              </dl>
+              {checklist.notes && (
+                <p className="text-sm text-muted-foreground">
+                  {checklist.notes}
+                </p>
               )}
-              {checklist.completedAt && (
-                <>
-                  <dt>Completed</dt>
-                  <dd>{new Date(checklist.completedAt).toLocaleString()}</dd>
-                </>
-              )}
-            </dl>
-            {checklist.notes && <p className="text-muted">{checklist.notes}</p>}
 
-            <div className="action-row">
-              {checklist.status === 'DRAFT' && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => runAction('/start', 'Checklist started.')}
-                >
-                  Start Checklist
-                </button>
-              )}
-              {checklist.status === 'ACTIVE' && (
-                <div>
-                  <button
+              <div className="flex flex-wrap items-start gap-2">
+                {checklist.status === 'DRAFT' && (
+                  <Button
                     type="button"
-                    className="btn btn-primary"
-                    disabled={!allStepsComplete || extraCheckRequired}
-                    onClick={() =>
-                      runAction('/complete', 'Checklist completed.')
-                    }
+                    onClick={() => runAction('/start', 'Checklist started.')}
                   >
-                    Complete Checklist
-                  </button>
-                  {extraCheckRequired && (
-                    <p className="text-muted mb-0">
-                      Record whether any extra consumables were used before
-                      completing.
-                    </p>
-                  )}
-                </div>
-              )}
-              {(checklist.status === 'DRAFT' ||
-                checklist.status === 'ACTIVE') && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => runAction('/cancel', 'Checklist cancelled.')}
-                >
-                  Cancel Checklist
-                </button>
-              )}
-            </div>
-          </section>
-
-          <section className="card">
-            <h3 className="card-title">Checklist Steps</h3>
-            {steps.length === 0 ? (
-              <p className="text-muted">
-                No steps are available for this checklist.
-              </p>
-            ) : (
-              <ol className="step-list">
-                {steps.map((step) => {
-                  const stepConsumables = runConsumables.filter(
-                    (item) => item.stepOrder === step.order
-                  );
-                  return (
-                  <li key={step.id} className="step-item">
-                    <div>
-                      <strong>{step.title}</strong>
-                      <p className="text-muted mb-0">
-                        {step.isCompleted ? 'Complete' : 'Not complete'}
+                    Start Checklist
+                  </Button>
+                )}
+                {checklist.status === 'ACTIVE' && (
+                  <div className="space-y-1">
+                    <Button
+                      type="button"
+                      disabled={!allStepsComplete || extraCheckRequired}
+                      onClick={() =>
+                        runAction('/complete', 'Checklist completed.')
+                      }
+                    >
+                      Complete Checklist
+                    </Button>
+                    {extraCheckRequired && (
+                      <p className="text-xs text-muted-foreground">
+                        Record whether any extra consumables were used before
+                        completing.
                       </p>
-                      {step.description && (
-                        <p className="text-muted mb-0">{step.description}</p>
-                      )}
-                      {step.notes && (
-                        <p className="text-muted mb-0">{step.notes}</p>
-                      )}
-                      {step.fields && step.fields.length > 0 && (
-                        <div className="step-fields">
-                          {step.fields.map((field) =>
-                            step.isCompleted ? (
-                              <p key={field.id} className="text-muted mb-0">
-                                <strong>{field.label}:</strong>{' '}
-                                {field.value || 'Not recorded'}
+                    )}
+                  </div>
+                )}
+                {(checklist.status === 'DRAFT' ||
+                  checklist.status === 'ACTIVE') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => runAction('/cancel', 'Checklist cancelled.')}
+                  >
+                    Cancel Checklist
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Checklist Steps</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {steps.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No steps are available for this checklist.
+                </p>
+              ) : (
+                <ol className="divide-y">
+                  {steps.map((step) => {
+                    const stepConsumables = runConsumables.filter(
+                      (item) => item.stepOrder === step.order
+                    );
+                    return (
+                      <li
+                        key={step.id}
+                        className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-base font-semibold leading-snug">
+                            {step.title}
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            {step.isCompleted ? 'Complete' : 'Not complete'}
+                          </p>
+                          {step.description && (
+                            <p className="text-sm text-muted-foreground">
+                              {step.description}
+                            </p>
+                          )}
+                          {step.notes && (
+                            <p className="text-sm text-muted-foreground">
+                              {step.notes}
+                            </p>
+                          )}
+                          {step.fields && step.fields.length > 0 && (
+                            <div className="space-y-3 pt-2">
+                              {step.fields.map((field) =>
+                                step.isCompleted ? (
+                                  <p
+                                    key={field.id}
+                                    className="text-sm text-muted-foreground"
+                                  >
+                                    <strong>{field.label}:</strong>{' '}
+                                    {field.value || 'Not recorded'}
+                                  </p>
+                                ) : checklist.status === 'ACTIVE' ? (
+                                  <div
+                                    key={field.id}
+                                    className="space-y-2"
+                                  >
+                                    <Label
+                                      htmlFor={`step-field-${field.id}`}
+                                    >
+                                      {field.label}
+                                    </Label>
+                                    <Input
+                                      id={`step-field-${field.id}`}
+                                      value={fieldDrafts[field.id] ?? ''}
+                                      maxLength={500}
+                                      placeholder="Optional"
+                                      onChange={(event) =>
+                                        setFieldDrafts((current) => ({
+                                          ...current,
+                                          [field.id]: event.target.value,
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                ) : null
+                              )}
+                            </div>
+                          )}
+                          {stepConsumables.length > 0 && (
+                            <div className="space-y-1 pt-2">
+                              <p className="text-sm font-semibold">
+                                Consumables
                               </p>
-                            ) : checklist.status === 'ACTIVE' ? (
-                              <div key={field.id} className="form-group">
-                                <label
-                                  className="form-label"
-                                  htmlFor={`step-field-${field.id}`}
-                                >
-                                  {field.label}
-                                </label>
-                                <input
-                                  id={`step-field-${field.id}`}
-                                  className="form-input"
-                                  value={fieldDrafts[field.id] ?? ''}
-                                  maxLength={500}
-                                  placeholder="Optional"
+                              <ul className="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
+                                {stepConsumables.map((item) => (
+                                  <li key={item.id}>
+                                    {item.name}
+                                    {item.trackingMode === 'CONTINUOUS'
+                                      ? ' (continuous supply)'
+                                      : ` x ${item.plannedQuantity}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                        {checklist.status === 'ACTIVE' && !step.isCompleted && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="self-start"
+                            onClick={() =>
+                              runAction(
+                                `/steps/${encodeURIComponent(step.id)}/complete`,
+                                'Step completed.',
+                                completeStepBody(step)
+                              )
+                            }
+                          >
+                            Complete Step
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </CardContent>
+          </Card>
+
+          {checklist.template.medication && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Medication Administration</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  {checklist.template.medication.name} (
+                  {checklist.template.medication.concentration}{' '}
+                  {checklist.template.medication.unit})
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {checklist.vialSelections &&
+                  checklist.vialSelections.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-sm font-semibold">
+                        Recorded administrations
+                      </h4>
+                      <ul className="divide-y rounded-md border">
+                        {checklist.vialSelections.map((selection) => (
+                          <li key={selection.id} className="space-y-0.5 px-3 py-2">
+                            <p className="text-sm font-semibold">
+                              {selection.label} ({selection.packSize})
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              Lot {selection.lotNumber} | Expiry{' '}
+                              {selection.expiry} | Administered{' '}
+                              {new Date(
+                                selection.administeredAt
+                              ).toLocaleString()}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {checklist.status === 'ACTIVE' ? (
+                  <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      Choose the lot number and pack size to use. Each row
+                      records one unit, so use &ldquo;Add another
+                      medication&rdquo; when more than one unit is needed. The
+                      oldest expiry is listed first.
+                    </p>
+                    {availableVials.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        No available vials are in stock for this medication.
+                      </p>
+                    ) : (
+                      <form
+                        className="space-y-3"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void handleAdminister();
+                        }}
+                      >
+                        {medicationRows.map((key, index) => (
+                          <div className="space-y-2" key={index}>
+                            <Label htmlFor={`medication-row-${index}`}>
+                              Medication {index + 1}
+                            </Label>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="min-w-0 flex-1">
+                                <NativeSelect
+                                  id={`medication-row-${index}`}
+                                  value={key}
                                   onChange={(event) =>
-                                    setFieldDrafts((current) => ({
+                                    setMedicationRows((current) =>
+                                      current.map((value, i) =>
+                                        i === index ? event.target.value : value
+                                      )
+                                    )
+                                  }
+                                  disabled={administering}
+                                >
+                                  <option value="">
+                                    Select lot and pack size
+                                  </option>
+                                  {vialGroups.map((group) => (
+                                    <option key={group.key} value={group.key}>
+                                      {group.label} ({group.packSize}), lot{' '}
+                                      {group.lotNumber}, expiry {group.expiry} (
+                                      {group.vialIds.length} available)
+                                    </option>
+                                  ))}
+                                </NativeSelect>
+                              </div>
+                              {medicationRows.length > 1 && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    setMedicationRows((current) =>
+                                      current.filter((_, i) => i !== index)
+                                    )
+                                  }
+                                  disabled={administering}
+                                >
+                                  <Trash2 aria-hidden="true" />
+                                  Remove
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() =>
+                              setMedicationRows((current) => [...current, ''])
+                            }
+                            disabled={administering}
+                          >
+                            <Plus aria-hidden="true" />
+                            Add another medication
+                          </Button>
+                          <Button
+                            type="submit"
+                            disabled={
+                              administering ||
+                              medicationRows.every((key) => key === '')
+                            }
+                          >
+                            {administering
+                              ? 'Recording administration...'
+                              : 'Record administration'}
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Medication can be administered when the checklist is active.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {runConsumables.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Consumables</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Discrete items are deducted when the checklist starts.
+                  Continuous supplies (cream and tape) are checked at the end of
+                  treatment.
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                {consumableGroups.map((group) => (
+                  <div key={group.key} className="space-y-2">
+                    <h4 className="text-sm font-semibold">{group.label}</h4>
+                    <ul className="divide-y rounded-md border">
+                      {group.items.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-start sm:justify-between"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-sm font-semibold">{item.name}</p>
+                            {item.trackingMode === 'CONTINUOUS' ? (
+                              <>
+                                <p className="text-sm text-muted-foreground">
+                                  Continuous supply
+                                  {item.consumable
+                                    ? `, ${item.consumable.stockCount} on hand${
+                                        item.consumable.isInUse
+                                          ? ' (1 currently in use)'
+                                          : ''
+                                      }`
+                                    : ''}
+                                </p>
+                                {item.enoughForAnotherTreatment === true && (
+                                  <p className="text-sm text-muted-foreground">
+                                    Enough for another treatment: Yes
+                                  </p>
+                                )}
+                                {item.enoughForAnotherTreatment === false && (
+                                  <p className="text-sm text-muted-foreground">
+                                    Enough for another treatment: No
+                                    {item.unitConsumed
+                                      ? ' (in-use unit marked depleted)'
+                                      : ''}
+                                  </p>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <p className="text-sm text-muted-foreground">
+                                  Planned quantity: {item.plannedQuantity}
+                                </p>
+                                {item.extraQuantity > 0 && (
+                                  <p className="text-sm text-muted-foreground">
+                                    Extra used: {item.extraQuantity}
+                                  </p>
+                                )}
+                              </>
+                            )}
+                          </div>
+                          {checklist.status === 'ACTIVE' &&
+                            item.trackingMode !== 'CONTINUOUS' &&
+                            extraChoice === 'yes' && (
+                              <div className="w-full space-y-2 sm:w-40">
+                                <Label htmlFor={`extra-quantity-${item.id}`}>
+                                  Extra {item.name} used
+                                </Label>
+                                <Input
+                                  id={`extra-quantity-${item.id}`}
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={
+                                    extraQuantities[item.consumableId] ?? ''
+                                  }
+                                  onChange={(event) =>
+                                    setExtraQuantities((current) => ({
                                       ...current,
-                                      [field.id]: event.target.value,
+                                      [item.consumableId]: event.target.value,
                                     }))
                                   }
                                 />
                               </div>
-                            ) : null
-                          )}
-                        </div>
-                      )}
-                      {stepConsumables.length > 0 && (
-                        <div className="step-consumables">
-                          <p className="text-muted mb-0">
-                            <strong>Consumables</strong>
-                          </p>
-                          <ul className="step-consumable-list">
-                            {stepConsumables.map((item) => (
-                              <li key={item.id}>
-                                {item.name}
-                                {item.trackingMode === 'CONTINUOUS'
-                                  ? ' (continuous supply)'
-                                  : ` × ${item.plannedQuantity}`}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                    {checklist.status === 'ACTIVE' && !step.isCompleted && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() =>
-                          runAction(
-                            `/steps/${encodeURIComponent(step.id)}/complete`,
-                            'Step completed.',
-                            completeStepBody(step)
-                          )
-                        }
-                      >
-                        Complete Step
-                      </button>
-                    )}
-                  </li>
-                  );
-                })}
-              </ol>
-            )}
-          </section>
-
-          {checklist.template.medication && (
-            <section className="card">
-              <h3 className="card-title">Medication Administration</h3>
-              <p className="text-muted">
-                {checklist.template.medication.name} (
-                {checklist.template.medication.concentration}{' '}
-                {checklist.template.medication.unit})
-              </p>
-
-              {checklist.vialSelections &&
-                checklist.vialSelections.length > 0 && (
-                  <div className="mb-3">
-                    <h4>Recorded administrations</h4>
-                    <ul className="audit-list">
-                      {checklist.vialSelections.map((selection) => (
-                        <li key={selection.id}>
-                          <strong>
-                            {selection.label} ({selection.packSize})
-                          </strong>
-                          <div className="text-muted">
-                            Lot {selection.lotNumber} | Expiry{' '}
-                            {selection.expiry} | Administered{' '}
-                            {new Date(
-                              selection.administeredAt
-                            ).toLocaleString()}
-                          </div>
+                            )}
                         </li>
                       ))}
                     </ul>
                   </div>
+                ))}
+
+                {checklist.extraConsumablesChecked && (
+                  <p className="text-sm text-muted-foreground">
+                    {checklist.extraConsumablesReason
+                      ? `Extra consumables recorded: ${checklist.extraConsumablesReason}`
+                      : discreteItems.length > 0
+                        ? 'No extra discrete consumables were used.'
+                        : 'End-of-treatment consumables check recorded.'}
+                  </p>
                 )}
 
-              {checklist.status === 'ACTIVE' ? (
-                <div>
-                  <p className="text-muted">
-                    Choose the lot number and pack size to use. Each row records
-                    one unit, so use &ldquo;Add another medication&rdquo; when
-                    more than one unit is needed. The oldest expiry is listed
-                    first.
-                  </p>
-                  {availableVials.length === 0 ? (
-                    <p className="text-muted">
-                      No available vials are in stock for this medication.
-                    </p>
-                  ) : (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void handleAdminister();
-                      }}
-                    >
-                      {medicationRows.map((key, index) => (
-                        <div className="form-group" key={index}>
-                          <label
-                            className="form-label"
-                            htmlFor={`medication-row-${index}`}
-                          >
-                            Medication {index + 1}
-                          </label>
-                          <div
-                            style={{
-                              display: 'flex',
-                              gap: 'var(--spacing-sm)',
-                              alignItems: 'center',
-                              flexWrap: 'wrap',
-                            }}
-                          >
-                            <select
-                              id={`medication-row-${index}`}
-                              className="form-input"
-                              value={key}
-                              onChange={(event) =>
-                                setMedicationRows((current) =>
-                                  current.map((value, i) =>
-                                    i === index ? event.target.value : value
-                                  )
-                                )
-                              }
-                              disabled={administering}
-                            >
-                              <option value="">Select lot and pack size</option>
-                              {vialGroups.map((group) => (
-                                <option key={group.key} value={group.key}>
-                                  {group.label} ({group.packSize}) — lot{' '}
-                                  {group.lotNumber}, expiry {group.expiry} (
-                                  {group.vialIds.length} available)
-                                </option>
-                              ))}
-                            </select>
-                            {medicationRows.length > 1 && (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() =>
-                                  setMedicationRows((current) =>
-                                    current.filter((_, i) => i !== index)
-                                  )
-                                }
-                                disabled={administering}
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                      <div
-                        style={{
-                          display: 'flex',
-                          gap: 'var(--spacing-sm)',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() =>
-                            setMedicationRows((current) => [...current, ''])
-                          }
-                          disabled={administering}
-                        >
-                          Add another medication
-                        </button>
-                        <button
-                          type="submit"
-                          className="btn btn-primary"
-                          disabled={
-                            administering ||
-                            medicationRows.every((key) => key === '')
-                          }
-                        >
-                          {administering
-                            ? 'Recording administration...'
-                            : 'Record administration'}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              ) : (
-                <p className="text-muted">
-                  Medication can be administered when the checklist is active.
-                </p>
-              )}
-            </section>
-          )}
-
-          {runConsumables.length > 0 && (
-            <section className="card">
-              <h3 className="card-title">Consumables</h3>
-              <p className="text-muted">
-                Discrete items are deducted when the checklist starts. Continuous
-                supplies (cream/tape) are checked at the end of treatment.
-              </p>
-              {consumableGroups.map((group) => (
-                <div key={group.key} className="consumable-group">
-                  <h4 className="consumable-group-title">{group.label}</h4>
-                  <ul className="step-list">
-                    {group.items.map((item) => (
-                      <li key={item.id} className="step-item">
-                        <div>
-                          <strong>{item.name}</strong>
-                          {item.trackingMode === 'CONTINUOUS' ? (
-                            <>
-                              <p className="text-muted mb-0">
-                                Continuous supply
-                                {item.consumable
-                                  ? ` — ${item.consumable.stockCount} on hand${
-                                      item.consumable.isInUse
-                                        ? ' (1 currently in use)'
-                                        : ''
-                                    }`
-                                  : ''}
-                              </p>
-                              {item.enoughForAnotherTreatment === true && (
-                                <p className="text-muted mb-0">
-                                  Enough for another treatment: Yes
-                                </p>
-                              )}
-                              {item.enoughForAnotherTreatment === false && (
-                                <p className="text-muted mb-0">
-                                  Enough for another treatment: No
-                                  {item.unitConsumed
-                                    ? ' (in-use unit marked depleted)'
-                                    : ''}
-                                </p>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <p className="text-muted mb-0">
-                                Planned quantity: {item.plannedQuantity}
-                              </p>
-                              {item.extraQuantity > 0 && (
-                                <p className="text-muted mb-0">
-                                  Extra used: {item.extraQuantity}
-                                </p>
-                              )}
-                            </>
-                          )}
-                        </div>
-                        {checklist.status === 'ACTIVE' &&
-                          item.trackingMode !== 'CONTINUOUS' &&
-                          extraChoice === 'yes' && (
-                            <div className="form-group">
-                              <label
-                                className="form-label"
-                                htmlFor={`extra-quantity-${item.id}`}
-                              >
-                                Extra {item.name} used
-                              </label>
-                              <input
-                                id={`extra-quantity-${item.id}`}
-                                className="form-input"
-                                type="number"
-                                min="0"
-                                step="1"
-                                value={
-                                  extraQuantities[item.consumableId] ?? ''
-                                }
-                                onChange={(event) =>
-                                  setExtraQuantities((current) => ({
-                                    ...current,
-                                    [item.consumableId]: event.target.value,
-                                  }))
-                                }
-                              />
-                            </div>
-                          )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-
-              {checklist.extraConsumablesChecked && (
-                <p className="text-muted">
-                  {checklist.extraConsumablesReason
-                    ? `Extra consumables recorded: ${checklist.extraConsumablesReason}`
-                    : discreteItems.length > 0
-                      ? 'No extra discrete consumables were used.'
-                      : 'End-of-treatment consumables check recorded.'}
-                </p>
-              )}
-
-              {checklist.status === 'ACTIVE' && (
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void handleRecordExtras();
-                  }}
-                >
-                  {discreteItems.length > 0 && (
-                    <fieldset className="step-fieldset">
-                      <legend>Were any additional consumables used?</legend>
-                      <div className="extra-choice">
-                        <label className="form-label">
-                          <input
-                            type="radio"
-                            name="extra-consumables-choice"
-                            value="no"
-                            checked={extraChoice === 'no'}
-                            onChange={() => setExtraChoice('no')}
-                            disabled={savingExtras}
-                          />{' '}
-                          No
-                        </label>
-                        <label className="form-label">
-                          <input
-                            type="radio"
-                            name="extra-consumables-choice"
-                            value="yes"
-                            checked={extraChoice === 'yes'}
-                            onChange={() => setExtraChoice('yes')}
-                            disabled={savingExtras}
-                          />{' '}
-                          Yes
-                        </label>
-                      </div>
-                    </fieldset>
-                  )}
-
-                  {discreteItems.length > 0 && extraChoice === 'yes' && (
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="extra-reason">
-                        Reason for the extra consumables
-                      </label>
-                      <textarea
-                        id="extra-reason"
-                        className="form-input"
-                        value={extraReason}
-                        maxLength={500}
-                        rows={3}
-                        placeholder="e.g. Dropped needle while preparing syringe"
-                        onChange={(event) => setExtraReason(event.target.value)}
-                        disabled={savingExtras}
-                      />
-                    </div>
-                  )}
-
-                  {continuousItems.length > 0 && (
-                    <fieldset className="step-fieldset">
-                      <legend>Continuous supplies</legend>
-                      <p className="text-muted">
-                        For each continuous supply, confirm whether there is
-                        enough left for another treatment now that this one is
-                        done.
-                      </p>
-                      {continuousItems.map((item) => {
-                        const stock = item.consumable?.stockCount;
-                        const inUse = item.consumable?.isInUse;
-                        const context =
-                          stock === undefined
-                            ? ''
-                            : `You have ${stock} unit${stock === 1 ? '' : 's'} on hand${
-                                inUse ? ', with 1 currently in use' : ''
-                              }. `;
-                        return (
-                          <div key={item.id} className="form-group">
-                            <p className="form-label mb-0">
-                              {context}
-                              {`Is there enough ${item.name} for another treatment?`}
-                            </p>
-                            <div className="extra-choice">
-                              <label className="form-label">
-                                <input
-                                  type="radio"
-                                  name={`continuous-${item.consumableId}`}
-                                  value="yes"
-                                  checked={
-                                    continuousAnswers[item.consumableId] ===
-                                    'yes'
-                                  }
-                                  onChange={() =>
-                                    setContinuousAnswers((current) => ({
-                                      ...current,
-                                      [item.consumableId]: 'yes',
-                                    }))
-                                  }
-                                  disabled={savingExtras}
-                                />{' '}
-                                Yes
-                              </label>
-                              <label className="form-label">
-                                <input
-                                  type="radio"
-                                  name={`continuous-${item.consumableId}`}
-                                  value="no"
-                                  checked={
-                                    continuousAnswers[item.consumableId] ===
-                                    'no'
-                                  }
-                                  onChange={() =>
-                                    setContinuousAnswers((current) => ({
-                                      ...current,
-                                      [item.consumableId]: 'no',
-                                    }))
-                                  }
-                                  disabled={savingExtras}
-                                />{' '}
-                                No
-                              </label>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </fieldset>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={
-                      savingExtras ||
-                      (discreteItems.length > 0 &&
-                        (extraChoice === '' ||
-                          (extraChoice === 'yes' && !extraReason.trim()))) ||
-                      continuousItems.some(
-                        (item) =>
-                          continuousAnswers[item.consumableId] !== 'yes' &&
-                          continuousAnswers[item.consumableId] !== 'no'
-                      )
-                    }
+                {checklist.status === 'ACTIVE' && (
+                  <form
+                    className="space-y-4"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleRecordExtras();
+                    }}
                   >
-                    {savingExtras
-                      ? 'Recording consumables check...'
-                      : 'Record consumables check'}
-                  </button>
-                </form>
-              )}
-            </section>
+                    {discreteItems.length > 0 && (
+                      <fieldset className="space-y-2 rounded-md border p-3">
+                        <legend className="px-1 text-sm font-medium">
+                          Were any additional consumables used?
+                        </legend>
+                        <div className="flex gap-6">
+                          <label className="flex min-h-touch items-center gap-2 text-sm">
+                            <input
+                              type="radio"
+                              name="extra-consumables-choice"
+                              value="no"
+                              checked={extraChoice === 'no'}
+                              onChange={() => setExtraChoice('no')}
+                              disabled={savingExtras}
+                              className="h-4 w-4 accent-primary"
+                            />
+                            No
+                          </label>
+                          <label className="flex min-h-touch items-center gap-2 text-sm">
+                            <input
+                              type="radio"
+                              name="extra-consumables-choice"
+                              value="yes"
+                              checked={extraChoice === 'yes'}
+                              onChange={() => setExtraChoice('yes')}
+                              disabled={savingExtras}
+                              className="h-4 w-4 accent-primary"
+                            />
+                            Yes
+                          </label>
+                        </div>
+                      </fieldset>
+                    )}
+
+                    {discreteItems.length > 0 && extraChoice === 'yes' && (
+                      <div className="space-y-2">
+                        <Label htmlFor="extra-reason">
+                          Reason for the extra consumables
+                        </Label>
+                        <Textarea
+                          id="extra-reason"
+                          value={extraReason}
+                          maxLength={500}
+                          rows={3}
+                          placeholder="For example, dropped needle while preparing syringe"
+                          onChange={(event) =>
+                            setExtraReason(event.target.value)
+                          }
+                          disabled={savingExtras}
+                        />
+                      </div>
+                    )}
+
+                    {continuousItems.length > 0 && (
+                      <fieldset className="space-y-3 rounded-md border p-3">
+                        <legend className="px-1 text-sm font-medium">
+                          Continuous supplies
+                        </legend>
+                        <p className="text-sm text-muted-foreground">
+                          For each continuous supply, confirm whether there is
+                          enough left for another treatment now that this one is
+                          done.
+                        </p>
+                        {continuousItems.map((item) => {
+                          const stock = item.consumable?.stockCount;
+                          const inUse = item.consumable?.isInUse;
+                          const context =
+                            stock === undefined
+                              ? ''
+                              : `You have ${stock} unit${stock === 1 ? '' : 's'} on hand${
+                                  inUse ? ', with 1 currently in use' : ''
+                                }. `;
+                          return (
+                            <div key={item.id} className="space-y-2">
+                              <p className="text-sm font-medium">
+                                {context}
+                                {`Is there enough ${item.name} for another treatment?`}
+                              </p>
+                              <div className="flex gap-6">
+                                <label className="flex min-h-touch items-center gap-2 text-sm">
+                                  <input
+                                    type="radio"
+                                    name={`continuous-${item.consumableId}`}
+                                    value="yes"
+                                    checked={
+                                      continuousAnswers[item.consumableId] ===
+                                      'yes'
+                                    }
+                                    onChange={() =>
+                                      setContinuousAnswers((current) => ({
+                                        ...current,
+                                        [item.consumableId]: 'yes',
+                                      }))
+                                    }
+                                    disabled={savingExtras}
+                                    className="h-4 w-4 accent-primary"
+                                  />
+                                  Yes
+                                </label>
+                                <label className="flex min-h-touch items-center gap-2 text-sm">
+                                  <input
+                                    type="radio"
+                                    name={`continuous-${item.consumableId}`}
+                                    value="no"
+                                    checked={
+                                      continuousAnswers[item.consumableId] ===
+                                      'no'
+                                    }
+                                    onChange={() =>
+                                      setContinuousAnswers((current) => ({
+                                        ...current,
+                                        [item.consumableId]: 'no',
+                                      }))
+                                    }
+                                    disabled={savingExtras}
+                                    className="h-4 w-4 accent-primary"
+                                  />
+                                  No
+                                </label>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </fieldset>
+                    )}
+
+                    <Button
+                      type="submit"
+                      disabled={
+                        savingExtras ||
+                        (discreteItems.length > 0 &&
+                          (extraChoice === '' ||
+                            (extraChoice === 'yes' && !extraReason.trim()))) ||
+                        continuousItems.some(
+                          (item) =>
+                            continuousAnswers[item.consumableId] !== 'yes' &&
+                            continuousAnswers[item.consumableId] !== 'no'
+                        )
+                      }
+                    >
+                      {savingExtras
+                        ? 'Recording consumables check...'
+                        : 'Record consumables check'}
+                    </Button>
+                  </form>
+                )}
+              </CardContent>
+            </Card>
           )}
 
-          <section className="card">
-            <h3 className="card-title">Audit Events</h3>
-            {checklist.auditEvents && checklist.auditEvents.length > 0 ? (
-              <ul className="audit-list">
-                {checklist.auditEvents.map((event) => (
-                  <li key={event.id}>
-                    <strong>{event.action}</strong>
-                    <span className="text-muted">
-                      {' '}
-                      by {formatName(event.user)} at{' '}
-                      {new Date(event.createdAt).toLocaleString()}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted">No audit events recorded yet.</p>
-            )}
-          </section>
-        </>
+          <Card>
+            <CardHeader>
+              <CardTitle>Audit Events</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {checklist.auditEvents && checklist.auditEvents.length > 0 ? (
+                <ul className="divide-y">
+                  {checklist.auditEvents.map((event) => (
+                    <li key={event.id} className="py-2 text-sm first:pt-0 last:pb-0">
+                      <strong>{event.action}</strong>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        by {formatName(event.user)} at{' '}
+                        {new Date(event.createdAt).toLocaleString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No audit events recorded yet.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       )}
-
-      <style jsx>{`
-        .checklist-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: var(--spacing-lg);
-        }
-
-        .detail-header,
-        .action-row,
-        .step-item {
-          display: flex;
-          align-items: center;
-          gap: var(--spacing-sm);
-        }
-
-        .detail-header,
-        .action-row {
-          justify-content: space-between;
-          margin-bottom: var(--spacing-md);
-        }
-
-        .detail-grid {
-          display: grid;
-          grid-template-columns: max-content 1fr;
-          gap: var(--spacing-sm) var(--spacing-md);
-          margin: 0 0 var(--spacing-md);
-        }
-
-        .detail-grid dt {
-          font-weight: 600;
-        }
-
-        .detail-grid dd {
-          margin: 0;
-        }
-
-        .badge {
-          background-color: var(--color-info);
-          color: white;
-          padding: var(--spacing-xs) var(--spacing-sm);
-          border-radius: var(--border-radius);
-          font-size: 0.875rem;
-        }
-
-        .step-list,
-        .audit-list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-        }
-
-        .step-item,
-        .audit-list li {
-          padding: var(--spacing-md) 0;
-          border-top: 1px solid var(--color-border);
-        }
-
-        .step-item {
-          justify-content: space-between;
-        }
-
-        .step-fields {
-          margin-top: var(--spacing-sm);
-        }
-
-        .step-consumables,
-        .consumable-group {
-          margin-top: var(--spacing-sm);
-        }
-
-        .step-consumable-list {
-          list-style: disc;
-          margin: var(--spacing-xs) 0 0;
-          padding-left: var(--spacing-lg);
-        }
-
-        .consumable-group + .consumable-group {
-          margin-top: var(--spacing-md);
-        }
-
-        .consumable-group-title {
-          font-size: 0.95rem;
-          margin: var(--spacing-sm) 0 0;
-        }
-
-        .step-fieldset {
-          border: 1px solid var(--color-border);
-          border-radius: var(--border-radius);
-          margin: var(--spacing-md) 0;
-          padding: var(--spacing-md);
-        }
-
-        .extra-choice {
-          display: flex;
-          gap: var(--spacing-md);
-        }
-
-        .extra-choice .form-label {
-          margin-bottom: 0;
-        }
-
-        @media (max-width: 768px) {
-          .checklist-header,
-          .detail-header,
-          .action-row,
-          .step-item,
-          .detail-grid {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-
-          .detail-grid {
-            display: block;
-          }
-        }
-      `}</style>
     </div>
   );
 }
@@ -1180,7 +1137,11 @@ function ChecklistDetail() {
 export default function ChecklistDetailPage() {
   return (
     <Suspense
-      fallback={<div className="text-center">Loading checklist...</div>}
+      fallback={
+        <p className="py-10 text-center text-sm text-muted-foreground">
+          Loading checklist...
+        </p>
+      }
     >
       <ChecklistDetail />
     </Suspense>

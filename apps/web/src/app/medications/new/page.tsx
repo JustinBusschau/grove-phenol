@@ -3,6 +3,18 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getUser,
   isAuthenticated,
@@ -68,93 +80,85 @@ export default function NewMedicationPage() {
   };
 
   return (
-    <div className="container">
-      <div className="card mb-4">
-        <div className="card-header">
-          <div>
-            <h1 className="card-title">New medication</h1>
-            <p className="text-muted">
-              Add an active medication that can be linked to process templates.
-            </p>
-          </div>
-          <Link href="/medications" className="btn btn-secondary">
-            Back to medications
-          </Link>
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-xl">
+      <PageHeader
+        title="New medication"
+        description="Add an active medication that can be linked to process templates."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/medications">
+              <ArrowLeft aria-hidden="true" />
+              Back to medications
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card">
+      <Card>
         <form onSubmit={handleSubmit}>
-          {formError && <div className="alert alert-error">{formError}</div>}
-          {submitError && (
-            <div className="alert alert-error">{submitError}</div>
-          )}
+          <CardContent className="space-y-4 pt-4 sm:pt-6">
+            {formError && (
+              <Alert variant="destructive">
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+            {submitError && (
+              <Alert variant="destructive">
+                <AlertDescription>{submitError}</AlertDescription>
+              </Alert>
+            )}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="name">
-              Name
-            </label>
-            <input
-              id="name"
-              className="form-control"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={120}
-              required
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="name">Name</Label>
+              <Input
+                id="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={120}
+                required
+              />
+            </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="description">
-              Description (optional)
-            </label>
-            <textarea
-              id="description"
-              className="form-control"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={1000}
-              rows={3}
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="description">Description (optional)</Label>
+              <Textarea
+                id="description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                maxLength={1000}
+                rows={3}
+              />
+            </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="concentration">
-              Concentration
-            </label>
-            <input
-              id="concentration"
-              className="form-control"
-              value={concentration}
-              onChange={(e) => setConcentration(e.target.value)}
-              maxLength={120}
-              required
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="concentration">Concentration</Label>
+              <Input
+                id="concentration"
+                value={concentration}
+                onChange={(e) => setConcentration(e.target.value)}
+                maxLength={120}
+                required
+              />
+            </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="unit">
-              Unit
-            </label>
-            <input
-              id="unit"
-              className="form-control"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              maxLength={32}
-              required
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={submitting}
-          >
-            {submitting ? 'Creating...' : 'Create medication'}
-          </button>
+            <div className="space-y-2">
+              <Label htmlFor="unit">Unit</Label>
+              <Input
+                id="unit"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                maxLength={32}
+                required
+              />
+            </div>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? 'Creating...' : 'Create medication'}
+            </Button>
+          </CardFooter>
         </form>
-      </div>
+      </Card>
     </div>
   );
 }

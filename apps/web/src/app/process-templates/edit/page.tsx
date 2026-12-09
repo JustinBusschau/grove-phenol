@@ -9,6 +9,20 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getUser,
   isAuthenticated,
@@ -53,6 +67,18 @@ interface TemplateConsumableInput {
   quantity: number;
   order: number;
   stepOrder?: number;
+}
+
+function ContinuousQuantityNote({ children }: { children: string }) {
+  return (
+    <div className="space-y-1">
+      <span className="text-sm font-medium leading-none">{children} quantity</span>
+      <p className="text-sm text-muted-foreground">
+        Continuous supply — stock is not deducted when the checklist starts. You
+        confirm at the end of treatment whether there is enough left.
+      </p>
+    </div>
+  );
 }
 
 function EditProcessTemplate() {
@@ -420,472 +446,456 @@ function EditProcessTemplate() {
   };
 
   return (
-    <div className="container">
-      <div className="checklist-header">
-        <h1>Edit Process Template</h1>
-        <Link href="/process-templates" className="btn btn-secondary">
-          Back to Templates
-        </Link>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Edit process template"
+        description="Update the ordered steps and the consumables each step expects."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/process-templates">
+              <ArrowLeft aria-hidden="true" />
+              Back to templates
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card">
-        {loadError && <div className="alert alert-error">{loadError}</div>}
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
 
-        {loading ? (
-          <p className="text-muted">Loading process template...</p>
-        ) : loadError ? null : (
-          <form onSubmit={handleSubmit} className="checklist-form" noValidate>
-            <p className="text-muted">
-              Saving creates a new active version and deactivates the current
-              version. Existing checklist runs keep their copied steps and
-              consumables.
-            </p>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="name">
-                Name
-              </label>
-              <input
-                id="name"
-                name="name"
-                className="form-input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="description">
-                Template description (optional)
-              </label>
-              <textarea
-                id="description"
-                name="description"
-                className="form-input"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                rows={3}
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="medicationId">
-                Medication (optional)
-              </label>
-              <select
-                id="medicationId"
-                name="medicationId"
-                className="form-input"
-                value={medicationId}
-                onChange={(event) => setMedicationId(event.target.value)}
-              >
-                <option value="">None</option>
-                {medications.map((medication) => (
-                  <option key={medication.id} value={medication.id}>
-                    {medication.name} ({medication.concentration}{' '}
-                    {medication.unit})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <fieldset className="step-fieldset">
-              <legend>Steps</legend>
-              <p className="text-muted">
-                Add the consumables expected at each step. Planned quantities
-                are deducted from stock when a checklist starts.
+      {loading ? (
+        <p className="text-sm text-muted-foreground">
+          Loading process template...
+        </p>
+      ) : loadError ? null : (
+        <Card>
+          <form onSubmit={handleSubmit} noValidate>
+            <CardContent className="space-y-5 pt-4 sm:pt-6">
+              <p className="text-sm text-muted-foreground">
+                Saving creates a new active version and deactivates the current
+                version. Existing checklist runs keep their copied steps and
+                consumables.
               </p>
-              {steps.map((step, index) => (
-                <div className="step-row" key={index}>
-                  <div className="form-group">
-                    <label
-                      className="form-label"
-                      htmlFor={`step-title-${index}`}
-                    >
-                      Step {index + 1} title
-                    </label>
-                    <input
-                      id={`step-title-${index}`}
-                      className="form-input"
-                      value={step.title}
-                      onChange={(event) =>
-                        updateStep(index, { title: event.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label
-                      className="form-label"
-                      htmlFor={`step-description-${index}`}
-                    >
-                      Step {index + 1} description (optional)
-                    </label>
-                    <input
-                      id={`step-description-${index}`}
-                      className="form-input"
-                      value={step.description}
-                      onChange={(event) =>
-                        updateStep(index, { description: event.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label
-                      className="form-label"
-                      htmlFor={`step-order-${index}`}
-                    >
-                      Step {index + 1} order
-                    </label>
-                    <input
-                      id={`step-order-${index}`}
-                      className="form-input"
-                      type="number"
-                      min="1"
-                      value={step.order}
-                      onChange={(event) =>
-                        updateStep(index, { order: event.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="form-group">
-                    <span className="form-label">
-                      Step {index + 1} recordable fields
-                    </span>
-                    <p className="text-muted mb-0">
-                      Optional text values the clinician can record for this
-                      step. Leave the list empty if nothing needs recording.
-                    </p>
-                    {step.fields.map((fieldLabel, fieldIndex) => (
-                      <div
-                        key={fieldIndex}
-                        style={{
-                          display: 'flex',
-                          gap: 'var(--spacing-sm)',
-                          alignItems: 'center',
-                          marginBottom: 'var(--spacing-xs)',
-                        }}
-                      >
-                        <input
-                          className="form-input"
-                          aria-label={`Step ${index + 1} recordable field ${
-                            fieldIndex + 1
-                          }`}
-                          placeholder="e.g. Temperature"
-                          value={fieldLabel}
-                          maxLength={80}
-                          onChange={(event) =>
-                            updateStepField(
-                              index,
-                              fieldIndex,
-                              event.target.value
-                            )
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => removeStepField(index, fieldIndex)}
-                        >
-                          Remove field
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => addStepField(index)}
-                    >
-                      Add recordable field
-                    </button>
-                  </div>
 
-                  <div className="form-group">
-                    <span className="form-label">
-                      Step {index + 1} consumables
-                    </span>
-                    <p className="text-muted mb-0">
-                      Optional stock items expected at this step, for example
-                      &ldquo;Consumables: Dressing towel&rdquo;.
-                    </p>
-                    {step.consumables.map((row, consumableIndex) => {
-                      const continuous = isContinuousConsumable(
-                        row.consumableId
-                      );
-                      return (
-                        <div className="consumable-row" key={consumableIndex}>
-                          <div className="form-group">
-                            <label
-                              className="form-label"
-                              htmlFor={`step-${index}-consumable-${consumableIndex}`}
-                            >
-                              Step {index + 1} consumable {consumableIndex + 1}
-                            </label>
-                            <select
-                              id={`step-${index}-consumable-${consumableIndex}`}
-                              className="form-input"
-                              value={row.consumableId}
-                              onChange={(event) =>
-                                updateStepConsumable(index, consumableIndex, {
-                                  consumableId: event.target.value,
-                                })
-                              }
-                            >
-                              <option value="">Select a consumable</option>
-                              {consumableOptions.map((consumable) => (
-                                <option key={consumable.id} value={consumable.id}>
-                                  {consumable.name} (in stock:{' '}
-                                  {consumable.stockCount})
-                                  {consumable.isActive ? '' : ' — inactive'}
-                                  {consumable.trackingMode === 'CONTINUOUS'
-                                    ? ' — continuous supply'
-                                    : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          {continuous ? (
-                            <div className="form-group">
-                              <span className="form-label">
-                                Step {index + 1} consumable{' '}
-                                {consumableIndex + 1} quantity
-                              </span>
-                              <p className="text-muted mb-0">
-                                Continuous supply — stock is not deducted when
-                                the checklist starts. You confirm at the end of
-                                treatment whether there is enough left.
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="form-group">
-                              <label
-                                className="form-label"
-                                htmlFor={`step-${index}-consumable-${consumableIndex}-quantity`}
+              <div className="space-y-2">
+                <Label htmlFor="name">Name</Label>
+                <Input
+                  id="name"
+                  name="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="description">
+                  Template description (optional)
+                </Label>
+                <Textarea
+                  id="description"
+                  name="description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  rows={3}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="medicationId">Medication (optional)</Label>
+                <NativeSelect
+                  id="medicationId"
+                  name="medicationId"
+                  value={medicationId}
+                  onChange={(event) => setMedicationId(event.target.value)}
+                >
+                  <option value="">None</option>
+                  {medications.map((medication) => (
+                    <option key={medication.id} value={medication.id}>
+                      {medication.name} ({medication.concentration}{' '}
+                      {medication.unit})
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+
+              <fieldset className="space-y-4 rounded-lg border p-3 sm:p-4">
+                <legend className="px-1 text-sm font-semibold">Steps</legend>
+                <p className="text-sm text-muted-foreground">
+                  Add the consumables expected at each step. Planned quantities
+                  are deducted from stock when a checklist starts.
+                </p>
+
+                {steps.map((step, index) => (
+                  <div
+                    key={index}
+                    className="space-y-4 rounded-md border bg-muted/30 p-3"
+                  >
+                    <h3 className="text-sm font-semibold">Step {index + 1}</h3>
+
+                    <div className="space-y-2">
+                      <Label htmlFor={`step-title-${index}`}>
+                        Step {index + 1} title
+                      </Label>
+                      <Input
+                        id={`step-title-${index}`}
+                        value={step.title}
+                        onChange={(event) =>
+                          updateStep(index, { title: event.target.value })
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor={`step-description-${index}`}>
+                        Step {index + 1} description (optional)
+                      </Label>
+                      <Input
+                        id={`step-description-${index}`}
+                        value={step.description}
+                        onChange={(event) =>
+                          updateStep(index, {
+                            description: event.target.value,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor={`step-order-${index}`}>
+                        Step {index + 1} order
+                      </Label>
+                      <Input
+                        id={`step-order-${index}`}
+                        type="number"
+                        min="1"
+                        value={step.order}
+                        onChange={(event) =>
+                          updateStep(index, { order: event.target.value })
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <span className="text-sm font-medium leading-none">
+                        Step {index + 1} recordable fields
+                      </span>
+                      <p className="text-sm text-muted-foreground">
+                        Optional text values the clinician can record for this
+                        step. Leave the list empty if nothing needs recording.
+                      </p>
+                      {step.fields.map((fieldLabel, fieldIndex) => (
+                        <div
+                          key={fieldIndex}
+                          className="flex items-center gap-2"
+                        >
+                          <Input
+                            aria-label={`Step ${index + 1} recordable field ${
+                              fieldIndex + 1
+                            }`}
+                            placeholder="e.g. Temperature"
+                            value={fieldLabel}
+                            maxLength={80}
+                            onChange={(event) =>
+                              updateStepField(
+                                index,
+                                fieldIndex,
+                                event.target.value
+                              )
+                            }
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => removeStepField(index, fieldIndex)}
+                          >
+                            Remove field
+                          </Button>
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => addStepField(index)}
+                      >
+                        <Plus aria-hidden="true" />
+                        Add recordable field
+                      </Button>
+                    </div>
+
+                    <div className="space-y-3">
+                      <span className="text-sm font-medium leading-none">
+                        Step {index + 1} consumables
+                      </span>
+                      <p className="text-sm text-muted-foreground">
+                        Optional stock items expected at this step, for example
+                        a dressing towel.
+                      </p>
+                      {step.consumables.map((row, consumableIndex) => {
+                        const continuous = isContinuousConsumable(
+                          row.consumableId
+                        );
+                        return (
+                          <div
+                            key={consumableIndex}
+                            className="space-y-3 rounded-md border bg-background p-3"
+                          >
+                            <div className="space-y-2">
+                              <Label
+                                htmlFor={`step-${index}-consumable-${consumableIndex}`}
                               >
                                 Step {index + 1} consumable{' '}
-                                {consumableIndex + 1} quantity
-                              </label>
-                              <input
-                                id={`step-${index}-consumable-${consumableIndex}-quantity`}
-                                className="form-input"
-                                type="number"
-                                min="1"
-                                step="1"
-                                value={row.quantity}
+                                {consumableIndex + 1}
+                              </Label>
+                              <NativeSelect
+                                id={`step-${index}-consumable-${consumableIndex}`}
+                                value={row.consumableId}
                                 onChange={(event) =>
                                   updateStepConsumable(
                                     index,
                                     consumableIndex,
                                     {
-                                      quantity: event.target.value,
+                                      consumableId: event.target.value,
                                     }
                                   )
                                 }
-                              />
+                              >
+                                <option value="">Select a consumable</option>
+                                {consumableOptions.map((consumable) => (
+                                  <option
+                                    key={consumable.id}
+                                    value={consumable.id}
+                                  >
+                                    {consumable.name} (in stock:{' '}
+                                    {consumable.stockCount})
+                                    {consumable.isActive ? '' : ' — inactive'}
+                                    {consumable.trackingMode === 'CONTINUOUS'
+                                      ? ' — continuous supply'
+                                      : ''}
+                                  </option>
+                                ))}
+                              </NativeSelect>
                             </div>
-                          )}
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() =>
-                              removeStepConsumable(index, consumableIndex)
-                            }
-                          >
-                            Remove step {index + 1} consumable{' '}
-                            {consumableIndex + 1}
-                          </button>
-                        </div>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => addStepConsumable(index)}
-                    >
-                      Add consumable to step {index + 1}
-                    </button>
-                  </div>
 
-                  {steps.length > 1 && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() =>
-                        setSteps((current) =>
-                          current.filter((_, i) => i !== index)
-                        )
-                      }
-                    >
-                      Remove step {index + 1}
-                    </button>
-                  )}
-                </div>
-              ))}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() =>
-                  setSteps((current) => [
-                    ...current,
-                    { ...emptyStep, order: String(current.length + 1) },
-                  ])
-                }
-              >
-                Add step
-              </button>
-            </fieldset>
+                            {continuous ? (
+                              <ContinuousQuantityNote>
+                                {`Step ${index + 1} consumable ${consumableIndex + 1}`}
+                              </ContinuousQuantityNote>
+                            ) : (
+                              <div className="space-y-2">
+                                <Label
+                                  htmlFor={`step-${index}-consumable-${consumableIndex}-quantity`}
+                                >
+                                  Step {index + 1} consumable{' '}
+                                  {consumableIndex + 1} quantity
+                                </Label>
+                                <Input
+                                  id={`step-${index}-consumable-${consumableIndex}-quantity`}
+                                  type="number"
+                                  min="1"
+                                  step="1"
+                                  value={row.quantity}
+                                  onChange={(event) =>
+                                    updateStepConsumable(
+                                      index,
+                                      consumableIndex,
+                                      {
+                                        quantity: event.target.value,
+                                      }
+                                    )
+                                  }
+                                />
+                              </div>
+                            )}
 
-            {unassignedConsumables.length > 0 && (
-              <fieldset className="step-fieldset">
-                <legend>Consumables not linked to a step</legend>
-                <p className="text-muted">
-                  These consumables were saved before consumables could be tied
-                  to a step. Assign them to a step above or remove them. They
-                  remain valid if saved unassigned.
-                </p>
-                {unassignedConsumables.map((row, index) => {
-                  const continuous = isContinuousConsumable(row.consumableId);
-                  return (
-                    <div className="consumable-row" key={index}>
-                      <div className="form-group">
-                        <label
-                          className="form-label"
-                          htmlFor={`unassigned-consumable-${index}`}
-                        >
-                          Unassigned consumable {index + 1}
-                        </label>
-                        <select
-                          id={`unassigned-consumable-${index}`}
-                          className="form-input"
-                          value={row.consumableId}
-                          onChange={(event) =>
-                            updateUnassignedConsumable(index, {
-                              consumableId: event.target.value,
-                            })
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                removeStepConsumable(index, consumableIndex)
+                              }
+                            >
+                              <Trash2 aria-hidden="true" />
+                              Remove step {index + 1} consumable{' '}
+                              {consumableIndex + 1}
+                            </Button>
+                          </div>
+                        );
+                      })}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => addStepConsumable(index)}
+                      >
+                        <Plus aria-hidden="true" />
+                        Add consumable to step {index + 1}
+                      </Button>
+                    </div>
+
+                    {steps.length > 1 && (
+                      <>
+                        <Separator />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setSteps((current) =>
+                              current.filter((_, i) => i !== index)
+                            )
                           }
                         >
-                          <option value="">Select a consumable</option>
-                          {consumableOptions.map((consumable) => (
-                            <option key={consumable.id} value={consumable.id}>
-                              {consumable.name} (in stock:{' '}
-                              {consumable.stockCount})
-                              {consumable.isActive ? '' : ' — inactive'}
-                              {consumable.trackingMode === 'CONTINUOUS'
-                                ? ' — continuous supply'
-                                : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      {continuous ? (
-                        <div className="form-group">
-                          <span className="form-label">
-                            Unassigned consumable {index + 1} quantity
-                          </span>
-                          <p className="text-muted mb-0">
-                            Continuous supply — stock is not deducted when the
-                            checklist starts. You confirm at the end of
-                            treatment whether there is enough left.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="form-group">
-                          <label
-                            className="form-label"
-                            htmlFor={`unassigned-consumable-${index}-quantity`}
-                          >
-                            Unassigned consumable {index + 1} quantity
-                          </label>
-                          <input
-                            id={`unassigned-consumable-${index}-quantity`}
-                            className="form-input"
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={row.quantity}
+                          <Trash2 aria-hidden="true" />
+                          Remove step {index + 1}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                ))}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setSteps((current) => [
+                      ...current,
+                      { ...emptyStep, order: String(current.length + 1) },
+                    ])
+                  }
+                >
+                  <Plus aria-hidden="true" />
+                  Add step
+                </Button>
+              </fieldset>
+
+              {unassignedConsumables.length > 0 && (
+                <fieldset className="space-y-4 rounded-lg border p-3 sm:p-4">
+                  <legend className="px-1 text-sm font-semibold">
+                    Consumables not linked to a step
+                  </legend>
+                  <p className="text-sm text-muted-foreground">
+                    These consumables were saved before consumables could be
+                    tied to a step. Assign them to a step above or remove them.
+                    They remain valid if saved unassigned.
+                  </p>
+                  {unassignedConsumables.map((row, index) => {
+                    const continuous = isContinuousConsumable(row.consumableId);
+                    return (
+                      <div
+                        key={index}
+                        className="space-y-3 rounded-md border bg-background p-3"
+                      >
+                        <div className="space-y-2">
+                          <Label htmlFor={`unassigned-consumable-${index}`}>
+                            Unassigned consumable {index + 1}
+                          </Label>
+                          <NativeSelect
+                            id={`unassigned-consumable-${index}`}
+                            value={row.consumableId}
                             onChange={(event) =>
                               updateUnassignedConsumable(index, {
-                                quantity: event.target.value,
+                                consumableId: event.target.value,
                               })
                             }
-                          />
+                          >
+                            <option value="">Select a consumable</option>
+                            {consumableOptions.map((consumable) => (
+                              <option key={consumable.id} value={consumable.id}>
+                                {consumable.name} (in stock:{' '}
+                                {consumable.stockCount})
+                                {consumable.isActive ? '' : ' — inactive'}
+                                {consumable.trackingMode === 'CONTINUOUS'
+                                  ? ' — continuous supply'
+                                  : ''}
+                              </option>
+                            ))}
+                          </NativeSelect>
                         </div>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() =>
-                          setUnassignedConsumables((current) =>
-                            current.filter((_, i) => i !== index)
-                          )
-                        }
-                      >
-                        Remove unassigned consumable {index + 1}
-                      </button>
-                    </div>
-                  );
-                })}
-              </fieldset>
-            )}
+                        {continuous ? (
+                          <ContinuousQuantityNote>
+                            {`Unassigned consumable ${index + 1}`}
+                          </ContinuousQuantityNote>
+                        ) : (
+                          <div className="space-y-2">
+                            <Label
+                              htmlFor={`unassigned-consumable-${index}-quantity`}
+                            >
+                              Unassigned consumable {index + 1} quantity
+                            </Label>
+                            <Input
+                              id={`unassigned-consumable-${index}-quantity`}
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={row.quantity}
+                              onChange={(event) =>
+                                updateUnassignedConsumable(index, {
+                                  quantity: event.target.value,
+                                })
+                              }
+                            />
+                          </div>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setUnassignedConsumables((current) =>
+                              current.filter((_, i) => i !== index)
+                            )
+                          }
+                        >
+                          <Trash2 aria-hidden="true" />
+                          Remove unassigned consumable {index + 1}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              )}
 
-            {formError && <div className="alert alert-error">{formError}</div>}
-            {submitError && (
-              <div className="alert alert-error">{submitError}</div>
-            )}
-
+              {formError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{formError}</AlertDescription>
+                </Alert>
+              )}
+              {submitError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{submitError}</AlertDescription>
+                </Alert>
+              )}
+            </CardContent>
             {!loadError && (
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={submitting}
-              >
-                {submitting ? 'Saving...' : 'Save New Version'}
-              </button>
+              <CardFooter>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? 'Saving...' : 'Save New Version'}
+                </Button>
+              </CardFooter>
             )}
           </form>
-        )}
-      </div>
-
-      <style jsx>{`
-        .checklist-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: var(--spacing-lg);
-        }
-
-        .checklist-form {
-          max-width: 720px;
-        }
-
-        .step-fieldset {
-          border: 1px solid var(--color-border);
-          border-radius: var(--border-radius);
-          margin: var(--spacing-md) 0;
-          padding: var(--spacing-md);
-        }
-
-        .step-row,
-        .consumable-row {
-          border-top: 1px solid var(--color-border);
-          margin-top: var(--spacing-md);
-          padding-top: var(--spacing-md);
-        }
-
-        @media (max-width: 768px) {
-          .checklist-header {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-        }
-      `}</style>
+        </Card>
+      )}
     </div>
   );
 }
 
 export default function EditProcessTemplatePage() {
   return (
-    <Suspense fallback={<div className="text-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <p className="py-10 text-center text-sm text-muted-foreground">
+          Loading...
+        </p>
+      }
+    >
       <EditProcessTemplate />
     </Suspense>
   );

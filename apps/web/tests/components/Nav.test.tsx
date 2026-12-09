@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Nav from '../../src/components/Nav';
 
 describe('Nav', () => {
@@ -19,21 +19,26 @@ describe('Nav', () => {
     });
   });
 
-  it('shows login when there is no stored token', async () => {
+  it('hides the menu behind a hamburger when there is no stored token', async () => {
     render(<Nav />);
+
+    const trigger = await screen.findByRole('button', { name: /open menu/i });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: /login/i })).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
 
     expect(
       await screen.findByRole('link', { name: /login/i })
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('link', { name: /dashboard/i })
-    ).not.toBeInTheDocument();
   });
 
-  it('shows workspace links when a token is stored', async () => {
+  it('reveals the workspace links and logout when a token is stored', async () => {
     localStorage.setItem('phenol_token', 'token');
 
     render(<Nav />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /open menu/i }));
 
     expect(
       await screen.findByRole('link', { name: /dashboard/i })
@@ -52,7 +57,10 @@ describe('Nav', () => {
       screen.getByRole('link', { name: /consumables/i })
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /inventory/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /logout/i })).toBeInTheDocument();
+
+    const menu = document.getElementById('primary-menu');
+    const nav = menu?.querySelector('nav');
+    expect(nav?.lastElementChild).toHaveTextContent(/logout/i);
   });
 
   it('clears auth state on logout', async () => {
@@ -60,7 +68,13 @@ describe('Nav', () => {
     localStorage.setItem('phenol_user', JSON.stringify({ id: 'user-1' }));
     render(<Nav />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /logout/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /open menu/i }));
+    fireEvent.click(
+      within(document.getElementById('primary-menu') as HTMLElement).getByRole(
+        'button',
+        { name: /logout/i }
+      )
+    );
 
     await waitFor(() => {
       expect(localStorage.getItem('phenol_token')).toBeNull();

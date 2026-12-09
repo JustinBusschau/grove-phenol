@@ -3,6 +3,15 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   getUser,
   isAuthenticated,
@@ -131,190 +140,164 @@ export default function ConsumablesPage() {
   };
 
   return (
-    <div className="container">
-      <div className="card mb-4">
-        <div className="card-header">
-          <div>
-            <h1 className="card-title">Consumables</h1>
-            <p className="text-muted">
-              Stock cupboard for consumables. Discrete items are deducted per
-              treatment; continuous supplies (cream, tape) are tracked as
-              in-use/spare and checked at the end of a treatment.
-            </p>
-          </div>
-          {isAdmin && (
-            <Link href="/consumables/new" className="btn btn-primary">
-              New consumable
-            </Link>
-          )}
-        </div>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Consumables"
+        description="Stock cupboard for consumables. Discrete items are deducted per treatment, while continuous supplies such as cream and tape are tracked as in use or spare."
+        actions={
+          isAdmin && (
+            <Button asChild>
+              <Link href="/consumables/new">
+                <Plus aria-hidden="true" />
+                New consumable
+              </Link>
+            </Button>
+          )
+        }
+      />
 
-      <div className="card">
-        {loadError && <div className="alert alert-error">{loadError}</div>}
-        {actionError && <div className="alert alert-error">{actionError}</div>}
-        {actionMessage && (
-          <div className="alert alert-success">{actionMessage}</div>
-        )}
-        {loading ? (
-          <div className="text-center">Loading consumables...</div>
-        ) : consumables.length === 0 ? (
-          <p className="text-muted">No active consumables found.</p>
-        ) : (
-          <table className="consumable-table">
-            <thead>
-              <tr>
-                <th scope="col">Consumable</th>
-                <th scope="col">Type</th>
-                <th scope="col">In stock</th>
-                <th scope="col">Set stock</th>
-                {isAdmin && <th scope="col">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {consumables.map((consumable) => (
-                <tr key={consumable.id}>
-                  <td>
-                    <strong>{consumable.name}</strong>
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      )}
+      {actionError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      )}
+      {actionMessage && (
+        <Alert variant="success" className="mb-4">
+          <AlertDescription>{actionMessage}</AlertDescription>
+        </Alert>
+      )}
+
+      {loading ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Loading consumables...
+        </p>
+      ) : consumables.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No active consumables found.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {consumables.map((consumable) => (
+            <Card key={consumable.id}>
+              <CardContent className="space-y-4 pt-4 sm:pt-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <h2 className="text-base font-semibold leading-snug">
+                      {consumable.name}
+                    </h2>
                     {consumable.description && (
-                      <p className="text-muted mb-0">
+                      <p className="text-sm text-muted-foreground">
                         {consumable.description}
                       </p>
                     )}
-                  </td>
-                  <td>
-                    {consumable.trackingMode === 'CONTINUOUS'
-                      ? 'Continuous supply'
-                      : 'Discrete per treatment'}
-                    {consumable.trackingMode === 'CONTINUOUS' && (
-                      <p className="text-muted mb-0">
-                        {consumable.isInUse ? '1 currently in use' : 'None in use'}
-                      </p>
-                    )}
-                  </td>
-                  <td>{consumable.stockCount}</td>
-                  <td>
-                    <div className="stock-row">
-                      <label
-                        className="form-label"
-                        htmlFor={`stock-${consumable.id}`}
-                      >
-                        Stock count
-                      </label>
-                      <input
-                        id={`stock-${consumable.id}`}
-                        className="form-input"
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={stockDrafts[consumable.id] ?? ''}
-                        onChange={(event) =>
-                          setStockDrafts((current) => ({
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Badge variant="outline">
+                        {consumable.trackingMode === 'CONTINUOUS'
+                          ? 'Continuous supply'
+                          : 'Discrete per treatment'}
+                      </Badge>
+                      {consumable.trackingMode === 'CONTINUOUS' && (
+                        <Badge
+                          variant={consumable.isInUse ? 'warning' : 'secondary'}
+                        >
+                          {consumable.isInUse
+                            ? '1 currently in use'
+                            : 'None in use'}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-2xl font-bold leading-none tabular-nums">
+                      {consumable.stockCount}
+                    </div>
+                    <div className="text-xs text-muted-foreground">in stock</div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor={`stock-${consumable.id}`}>
+                    Stock count for {consumable.name}
+                  </Label>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Input
+                      id={`stock-${consumable.id}`}
+                      type="number"
+                      min="0"
+                      step="1"
+                      className="max-w-28"
+                      value={stockDrafts[consumable.id] ?? ''}
+                      onChange={(event) =>
+                        setStockDrafts((current) => ({
+                          ...current,
+                          [consumable.id]: event.target.value,
+                        }))
+                      }
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={savingId === consumable.id}
+                      onClick={() => void updateStock(consumable)}
+                    >
+                      {savingId === consumable.id
+                        ? 'Saving...'
+                        : 'Save stock'}
+                    </Button>
+                  </div>
+                  {consumable.trackingMode === 'CONTINUOUS' && (
+                    <div className="flex min-h-[44px] items-center gap-2">
+                      <Checkbox
+                        id={`in-use-${consumable.id}`}
+                        checked={inUseDrafts[consumable.id] ?? false}
+                        onCheckedChange={(checked) =>
+                          setInUseDrafts((current) => ({
                             ...current,
-                            [consumable.id]: event.target.value,
+                            [consumable.id]: checked === true,
                           }))
                         }
                       />
-                      {consumable.trackingMode === 'CONTINUOUS' && (
-                        <label className="checkbox-row">
-                          <input
-                            type="checkbox"
-                            checked={inUseDrafts[consumable.id] ?? false}
-                            onChange={(event) =>
-                              setInUseDrafts((current) => ({
-                                ...current,
-                                [consumable.id]: event.target.checked,
-                              }))
-                            }
-                          />{' '}
-                          One unit in use
-                        </label>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={savingId === consumable.id}
-                        onClick={() => void updateStock(consumable)}
+                      <Label
+                        htmlFor={`in-use-${consumable.id}`}
+                        className="font-normal"
                       >
-                        {savingId === consumable.id ? 'Saving...' : 'Save stock'}
-                      </button>
+                        One unit in use
+                      </Label>
                     </div>
-                  </td>
-                  {isAdmin && (
-                    <td>
+                  )}
+                </div>
+
+                {isAdmin && (
+                  <div className="flex flex-wrap gap-2 border-t pt-3">
+                    <Button asChild variant="outline" size="sm">
                       <Link
                         href={`/consumables/edit?consumable=${encodeURIComponent(
                           consumable.id
                         )}`}
-                        className="btn btn-secondary"
                       >
                         Edit
-                      </Link>{' '}
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => void handleDeactivate(consumable.id)}
-                      >
-                        Deactivate
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <style jsx>{`
-        .card-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: flex-start;
-          gap: var(--spacing-md);
-        }
-
-        .consumable-table {
-          border-collapse: collapse;
-          width: 100%;
-        }
-
-        .consumable-table th,
-        .consumable-table td {
-          border-top: 1px solid var(--color-border);
-          padding: var(--spacing-sm);
-          text-align: left;
-          vertical-align: top;
-        }
-
-        .consumable-table thead th {
-          border-top: none;
-        }
-
-        .stock-row {
-          display: flex;
-          align-items: center;
-          gap: var(--spacing-sm);
-          flex-wrap: wrap;
-        }
-
-        .stock-row .form-label {
-          margin-bottom: 0;
-        }
-
-        .stock-row .form-input {
-          max-width: 120px;
-        }
-
-        .btn-danger {
-          background-color: #dc3545;
-          color: white;
-        }
-
-        .btn-danger:hover {
-          background-color: #b02a37;
-        }
-      `}</style>
+                      </Link>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => void handleDeactivate(consumable.id)}
+                    >
+                      Deactivate
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

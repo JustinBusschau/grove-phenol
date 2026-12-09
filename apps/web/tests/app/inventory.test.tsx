@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import InventoryPage from '../../src/app/inventory/page';
 import { getUser, isAuthenticated } from '../../src/lib/auth';
 import { apiRequest } from '../../src/lib/api-client';
@@ -75,9 +81,14 @@ const inventory = {
       concentration: '10g',
       unit: 'vial',
       variants: [
-        { id: 'variant-1', label: '10 mL vial', packSize: '10mL', isActive: true },
+        {
+          id: 'variant-1',
+          label: '10 mL vial',
+          packSize: '10mL',
+          isActive: true,
+        },
       ],
-      availableVialCount: 1,
+      availableVialCount: 2,
       vials: [
         {
           id: 'vial-1',
@@ -94,6 +105,19 @@ const inventory = {
         },
         {
           id: 'vial-2',
+          variantId: 'variant-1',
+          variantLabel: '10 mL vial',
+          packSize: '10mL',
+          lotNumber: 'PH-123Q',
+          expiry: '04/2027',
+          expiresAt: '2027-04-01T00:00:00.000Z',
+          isAvailable: true,
+          deliveryId: 'delivery-1',
+          receivedAt: '2026-01-15T00:00:00.000Z',
+          supplierReference: 'DEL-1',
+        },
+        {
+          id: 'vial-3',
           variantId: 'variant-1',
           variantLabel: '10 mL vial',
           packSize: '10mL',
@@ -119,16 +143,10 @@ describe('inventory page', () => {
     mockedApiRequest.mockImplementation(
       async (path: string, options?: { method?: string; body?: unknown }) => {
         if (path === '/inventory' && !options?.method) return inventory;
-        if (
-          path === '/consumables/consumable-1/stock' &&
-          options?.method === 'PUT'
-        ) {
+        if (path.startsWith('/consumables/') && options?.method === 'PUT') {
           return {};
         }
-        if (
-          path === '/medications/medication-1/stock-vials/vial-1' &&
-          options?.method === 'PUT'
-        ) {
+        if (path.startsWith('/medications/') && options?.method === 'PUT') {
           return {};
         }
         return {};
@@ -136,29 +154,81 @@ describe('inventory page', () => {
     );
   });
 
-  it('lists consumables and medication stock with available counts', async () => {
+  it('lists consumables and grouped medication stock without visible controls', async () => {
     render(<InventoryPage />);
 
     expect(await screen.findByText('Alcohol swab')).toBeInTheDocument();
+    expect(screen.getByText('Single-use wipe')).toBeInTheDocument();
+    expect(screen.getByText('100')).toBeInTheDocument();
     expect(screen.getByText('Glucose gel')).toBeInTheDocument();
+    expect(screen.getByText('1 in use')).toBeInTheDocument();
+
     expect(screen.getByText('Immunoglobulin')).toBeInTheDocument();
-    expect(screen.getByText(/1 of 2 vials available/i)).toBeInTheDocument();
+    expect(screen.getByText('SCIG infusion')).toBeInTheDocument();
+    expect(screen.getAllByText('10 mL vial (10mL)')).toHaveLength(2);
+    expect(
+      screen.getByText(/lot ph-123q, expiry 04\/2027/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/lot ph-156k, expiry 06\/2027/i)
+    ).toBeInTheDocument();
+    const fullLot = screen.getByText(/lot ph-123q, expiry 04\/2027/i).closest('li');
+    expect(fullLot).not.toBeNull();
+    expect(within(fullLot as HTMLElement).getByText('2')).toBeInTheDocument();
+    expect(
+      within(fullLot as HTMLElement).getByText('available')
+    ).toBeInTheDocument();
+
+    const usedLot = screen.getByText(/lot ph-156k, expiry 06\/2027/i).closest('li');
+    expect(usedLot).not.toBeNull();
+    expect(within(usedLot as HTMLElement).getByText('0')).toBeInTheDocument();
+    expect(
+      within(usedLot as HTMLElement).getByText('available of 1')
+    ).toBeInTheDocument();
+
+    expect(
+      screen.queryByLabelText(/stock count for alcohol swab/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /save stock/i })
+    ).not.toBeInTheDocument();
     expect(mockedApiRequest).toHaveBeenCalledWith('/inventory');
+  });
+
+  it('reveals and hides the consumable editor from the pencil button', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Alcohol swab');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /correct stock for alcohol swab/i })
+    );
+
+    expect(
+      screen.getByLabelText(/stock count for alcohol swab/i)
+    ).toHaveValue(100);
+
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+
+    expect(
+      screen.queryByLabelText(/stock count for alcohol swab/i)
+    ).not.toBeInTheDocument();
   });
 
   it('corrects a consumable stock count with a reason', async () => {
     render(<InventoryPage />);
     await screen.findByText('Alcohol swab');
 
+    fireEvent.click(
+      screen.getByRole('button', { name: /correct stock for alcohol swab/i })
+    );
     fireEvent.change(screen.getByLabelText(/stock count for alcohol swab/i), {
       target: { value: '72' },
     });
-    fireEvent.change(screen.getByLabelText(/reason for alcohol swab/i), {
-      target: { value: 'Physical count' },
-    });
-    fireEvent.click(
-      screen.getByRole('button', { name: /save alcohol swab stock/i })
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting alcohol swab/i),
+      { target: { value: 'Physical count' } }
     );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
 
     await waitFor(() =>
       expect(mockedApiRequest).toHaveBeenCalledWith(
@@ -174,16 +244,17 @@ describe('inventory page', () => {
     ).toBeInTheDocument();
   });
 
-  it('requires a reason before correcting a stock count', async () => {
+  it('requires a reason before correcting stock', async () => {
     render(<InventoryPage />);
     await screen.findByText('Alcohol swab');
 
+    fireEvent.click(
+      screen.getByRole('button', { name: /correct stock for alcohol swab/i })
+    );
     fireEvent.change(screen.getByLabelText(/stock count for alcohol swab/i), {
       target: { value: '72' },
     });
-    fireEvent.click(
-      screen.getByRole('button', { name: /save alcohol swab stock/i })
-    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
 
     expect(
       await screen.findByText(/a reason is required to correct stock/i)
@@ -194,35 +265,101 @@ describe('inventory page', () => {
     );
   });
 
-  it('marks a medication vial unavailable with a reason', async () => {
+  it('records whether a continuous consumable is in use', async () => {
     render(<InventoryPage />);
-    await screen.findByText('Immunoglobulin');
+    await screen.findByText('Glucose gel');
 
-    fireEvent.change(
-      screen.getByLabelText(/reason for vial ph-123q of immunoglobulin/i),
-      { target: { value: 'Damaged during stock take' } }
-    );
     fireEvent.click(
-      screen.getByRole('button', {
-        name: /mark vial ph-123q of immunoglobulin unavailable/i,
-      })
+      screen.getByRole('button', { name: /correct stock for glucose gel/i })
     );
+    const inUse = screen.getByLabelText(/one unit in use/i);
+    expect(inUse).toBeChecked();
+    fireEvent.click(inUse);
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting glucose gel/i),
+      { target: { value: 'Opened a new tube' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
 
     await waitFor(() =>
       expect(mockedApiRequest).toHaveBeenCalledWith(
-        '/medications/medication-1/stock-vials/vial-1',
+        '/consumables/consumable-2/stock',
         {
           method: 'PUT',
           body: {
-            isAvailable: false,
-            reason: 'Damaged during stock take',
+            stockCount: 1,
+            isInUse: false,
+            reason: 'Opened a new tube',
           },
         }
       )
     );
+  });
+
+  it('reduces a medication lot count by marking the right vials unavailable', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+    const stock = screen.getByLabelText(
+      /stock count for immunoglobulin lot ph-123q/i
+    );
+    expect(stock).toHaveValue(2);
+    fireEvent.change(stock, { target: { value: '1' } });
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting immunoglobulin lot ph-123q/i),
+      { target: { value: 'One vial damaged' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/medications/medication-1/stock-vials/vial-2',
+        {
+          method: 'PUT',
+          body: { isAvailable: false, reason: 'One vial damaged' },
+        }
+      )
+    );
     expect(
-      await screen.findByText(/vial ph-123q marked unavailable/i)
+      await screen.findByText(
+        /stock for immunoglobulin lot ph-123q corrected/i
+      )
     ).toBeInTheDocument();
+  });
+
+  it('increases a medication lot count by marking an unavailable vial available', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-156k/i,
+      })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/stock count for immunoglobulin lot ph-156k/i),
+      { target: { value: '1' } }
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting immunoglobulin lot ph-156k/i),
+      { target: { value: 'Found during stock take' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith(
+        '/medications/medication-1/stock-vials/vial-3',
+        {
+          method: 'PUT',
+          body: { isAvailable: true, reason: 'Found during stock take' },
+        }
+      )
+    );
   });
 
   it('shows empty and error states', async () => {

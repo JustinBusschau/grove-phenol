@@ -3,6 +3,17 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import {
   getUser,
   isAuthenticated,
@@ -20,28 +31,36 @@ function ChecklistList({
   emptyMessage: string;
 }) {
   if (checklists.length === 0) {
-    return <p className="text-muted">{emptyMessage}</p>;
+    return <p className="text-sm text-muted-foreground">{emptyMessage}</p>;
   }
 
   return (
-    <ul className="checklist-list">
+    <ul className="divide-y">
       {checklists.map((checklist) => (
-        <li key={checklist.id} className="checklist-item">
-          <div>
-            <strong>{checklist.patient.displayLabel}</strong>
-            <p className="text-muted mb-0">{checklist.patient.reference}</p>
-            <p className="text-muted mb-0">
+        <li
+          key={checklist.id}
+          className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-base font-semibold leading-snug">
+              {checklist.patient.displayLabel}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {checklist.patient.reference}
+            </p>
+            <p className="text-sm text-muted-foreground">
               {checklist.template.name} (v{checklist.template.version})
             </p>
           </div>
-          <div className="checklist-item-actions">
-            <span className="badge">{checklist.status}</span>
-            <Link
-              href={`/checklists/detail?checklist=${encodeURIComponent(checklist.id)}`}
-              className="btn btn-secondary"
-            >
-              View
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{checklist.status}</Badge>
+            <Button asChild variant="outline" size="sm">
+              <Link
+                href={`/checklists/detail?checklist=${encodeURIComponent(checklist.id)}`}
+              >
+                View
+              </Link>
+            </Button>
           </div>
         </li>
       ))}
@@ -94,83 +113,57 @@ export default function ChecklistsPage() {
   );
 
   return (
-    <div className="container">
-      <div className="checklist-header">
-        <h1>Infusion Checklists</h1>
-        <Link href="/checklists/new" className="btn btn-primary">
-          New Checklist
-        </Link>
-      </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <PageHeader
+        title="Infusion checklists"
+        description="Every run, grouped by whether it is still open."
+        actions={
+          <Button asChild>
+            <Link href="/checklists/new">
+              <Plus aria-hidden="true" />
+              New checklist
+            </Link>
+          </Button>
+        }
+      />
 
-      {loadError && <div className="alert alert-error">{loadError}</div>}
-
-      {loading ? (
-        <div className="text-center">Loading checklists...</div>
-      ) : (
-        <>
-          <section className="card">
-            <h2 className="card-title">Active Checklists</h2>
-            <ChecklistList
-              checklists={active}
-              emptyMessage="No active checklists found."
-            />
-          </section>
-
-          <section className="card">
-            <h2 className="card-title">Closed Checklists</h2>
-            <ChecklistList
-              checklists={closed}
-              emptyMessage="No completed or cancelled checklists found."
-            />
-          </section>
-        </>
+      {loadError && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
       )}
 
-      <style jsx>{`
-        .checklist-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: var(--spacing-lg);
-        }
+      {loading ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">
+          Loading checklists...
+        </p>
+      ) : (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Active Checklists</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ChecklistList
+                checklists={active}
+                emptyMessage="No active checklists found."
+              />
+            </CardContent>
+          </Card>
 
-        .checklist-list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-        }
-
-        .checklist-item {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: var(--spacing-md);
-          padding: var(--spacing-md) 0;
-          border-top: 1px solid var(--color-border);
-        }
-
-        .checklist-item-actions {
-          display: flex;
-          align-items: center;
-          gap: var(--spacing-sm);
-        }
-
-        .badge {
-          background-color: var(--color-info);
-          color: white;
-          padding: var(--spacing-xs) var(--spacing-sm);
-          border-radius: var(--border-radius);
-          font-size: 0.875rem;
-        }
-
-        @media (max-width: 768px) {
-          .checklist-header,
-          .checklist-item {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-        }
-      `}</style>
+          <Card>
+            <CardHeader>
+              <CardTitle>Closed Checklists</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ChecklistList
+                checklists={closed}
+                emptyMessage="No completed or cancelled checklists found."
+              />
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

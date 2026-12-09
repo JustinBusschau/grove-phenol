@@ -3,6 +3,17 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   getUser,
   isAuthenticated,
@@ -79,80 +90,78 @@ export default function NewPatientPage() {
   }, [push]);
 
   return (
-    <div className="container">
-      <div className="checklist-header">
-        <h1>New Patient</h1>
-        <Link href="/patients" className="btn btn-secondary">
-          Back to Patients
-        </Link>
-      </div>
+    <div className="mx-auto w-full max-w-xl">
+      <PageHeader
+        title="New patient"
+        description="Create a record using the preferred name and surname initial only."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/patients">
+              <ArrowLeft aria-hidden="true" />
+              Back to patients
+            </Link>
+          </Button>
+        }
+      />
 
-      <div className="card">
-        <form onSubmit={handleSubmit} className="checklist-form">
-          <div className="form-group">
-            <label className="form-label" htmlFor="preferredName">
-              Preferred name
-            </label>
-            <input
-              id="preferredName"
-              name="preferredName"
-              className="form-input"
-              value={preferredName}
-              onChange={(event) => setPreferredName(event.target.value)}
-              maxLength={30}
-            />
-            <p className="text-muted">
-              Letters, hyphen or apostrophe; 2–30 characters.
-            </p>
-          </div>
+      <Card>
+        <form onSubmit={handleSubmit} noValidate>
+          <CardContent className="space-y-4 pt-4 sm:pt-6">
+            {formError && (
+              <Alert variant="destructive">
+                <AlertDescription>{formError}</AlertDescription>
+              </Alert>
+            )}
+            {submitError && (
+              <Alert variant="destructive">
+                <AlertDescription>{submitError}</AlertDescription>
+              </Alert>
+            )}
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="surnameInitial">
-              Surname initial
-            </label>
-            <input
-              id="surnameInitial"
-              name="surnameInitial"
-              className="form-input"
-              value={surnameInitial}
-              onChange={(event) => setSurnameInitial(event.target.value)}
-              maxLength={1}
-            />
-            <p className="text-muted">A single letter A–Z.</p>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="preferredName">Preferred name</Label>
+              <Input
+                id="preferredName"
+                name="preferredName"
+                value={preferredName}
+                onChange={(event) => setPreferredName(event.target.value)}
+                maxLength={30}
+              />
+              <p className="text-xs text-muted-foreground">
+                Letters, hyphen or apostrophe, 2 to 30 characters.
+              </p>
+            </div>
 
-          <div className="form-group" aria-live="polite">
-            <span className="form-label">Display label preview</span>
-            <p className="text-muted">{preview || 'Enter a name to preview'}</p>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="surnameInitial">Surname initial</Label>
+              <Input
+                id="surnameInitial"
+                name="surnameInitial"
+                value={surnameInitial}
+                onChange={(event) => setSurnameInitial(event.target.value)}
+                maxLength={1}
+              />
+              <p className="text-xs text-muted-foreground">
+                A single letter A to Z.
+              </p>
+            </div>
 
-          {formError && <div className="alert alert-error">{formError}</div>}
-          {submitError && (
-            <div className="alert alert-error">{submitError}</div>
-          )}
-
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={submitting}
-          >
-            {submitting ? 'Creating...' : 'Create Patient'}
-          </button>
+            <div className="space-y-2" aria-live="polite">
+              <span className="text-sm font-medium leading-none">
+                Display label preview
+              </span>
+              <p className="text-sm text-muted-foreground">
+                {preview || 'Enter a name to preview'}
+              </p>
+            </div>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? 'Creating...' : 'Create patient'}
+            </Button>
+          </CardFooter>
         </form>
-      </div>
-
-      <style jsx>{`
-        .checklist-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: var(--spacing-lg);
-        }
-
-        .checklist-form {
-          max-width: 640px;
-        }
-      `}</style>
+      </Card>
     </div>
   );
 }
