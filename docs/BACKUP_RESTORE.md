@@ -63,8 +63,15 @@ SELECT
   (SELECT count(*) FROM users) || '|' ||
   (SELECT count(*) FROM roles) || '|' ||
   (SELECT count(*) FROM medications) || '|' ||
-  (SELECT count(*) FROM infusion_checklists) || '|' ||
-  (SELECT count(*) FROM checklist_steps) || '|' ||
+  (SELECT count(*) FROM medication_variants) || '|' ||
+  (SELECT count(*) FROM medication_stock_deliveries) || '|' ||
+  (SELECT count(*) FROM medication_stock_vials) || '|' ||
+  (SELECT count(*) FROM patients) || '|' ||
+  (SELECT count(*) FROM process_templates) || '|' ||
+  (SELECT count(*) FROM process_step_templates) || '|' ||
+  (SELECT count(*) FROM checklist_runs) || '|' ||
+  (SELECT count(*) FROM checklist_run_steps) || '|' ||
+  (SELECT count(*) FROM checklist_run_vial_selections) || '|' ||
   (SELECT count(*) FROM audit_events);
 
 SELECT md5(string_agg(row_text, ',' ORDER BY row_text))
@@ -72,8 +79,15 @@ FROM (
   SELECT 'u:' || id AS row_text FROM users
   UNION ALL SELECT 'r:' || id FROM roles
   UNION ALL SELECT 'm:' || id FROM medications
-  UNION ALL SELECT 'c:' || id || ':' || "patientId" || ':' || status::text FROM infusion_checklists
-  UNION ALL SELECT 's:' || id || ':' || COALESCE("checklistId", '') FROM checklist_steps
+  UNION ALL SELECT 'mv:' || id || ':' || "medicationId" || ':' || "packSize" || ':' || "isActive"::text FROM medication_variants
+  UNION ALL SELECT 'md:' || id || ':' || "medicationId" || ':' || "supplierReference" FROM medication_stock_deliveries
+  UNION ALL SELECT 'sv:' || id || ':' || "deliveryId" || ':' || "variantId" || ':' || "lotNumber" || ':' || expiry || ':' || "isAvailable"::text FROM medication_stock_vials
+  UNION ALL SELECT 'p:' || id || ':' || reference || ':' || status::text FROM patients
+  UNION ALL SELECT 't:' || id || ':' || name || ':' || version::text || ':' || "isActive"::text FROM process_templates
+  UNION ALL SELECT 'x:' || id || ':' || "templateId" || ':' || "order"::text FROM process_step_templates
+  UNION ALL SELECT 'c:' || id || ':' || "patientId" || ':' || "templateId" || ':' || "templateVersion"::text || ':' || status::text FROM checklist_runs
+  UNION ALL SELECT 's:' || id || ':' || "runId" || ':' || "order"::text FROM checklist_run_steps
+  UNION ALL SELECT 'vs:' || id || ':' || "runId" || ':' || "vialId" || ':' || "variantId" || ':' || "deliveryId" || ':' || "lotNumber" || ':' || expiry FROM checklist_run_vial_selections
   UNION ALL SELECT 'a:' || id || ':' || action || ':' || "resourceId" FROM audit_events
 ) AS rows;
 SQL
@@ -85,7 +99,7 @@ RESTORED_FINGERPRINT="$(fingerprint "$RESTORE_URL")"
 [ "$SOURCE_FINGERPRINT" = "$RESTORED_FINGERPRINT" ] && echo 'PASS: managed backup restored to throwaway target'
 ```
 
-At this stage the workflow tables are expected to be empty in production because those routes are not registered. Matching counts and digests still prove the backup/restore path, but they do not prove workflow data correctness.
+At this stage the patient, process-template and checklist-run tables are expected to be empty in production because those routes are not registered. Matching counts and digests still prove the backup/restore path, but they do not prove workflow data correctness.
 
 ## Evidence to record
 

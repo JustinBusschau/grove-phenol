@@ -19,9 +19,9 @@ if ! command -v docker &> /dev/null; then
     exit 1
 fi
 
-# Check if Docker Compose is installed
-if ! command -v docker-compose &> /dev/null; then
-    echo "Docker Compose is not installed. Please install Docker Compose first."
+# Check if the Docker Compose plugin is installed
+if ! docker compose version >/dev/null 2>&1; then
+    echo "Docker Compose is not installed. Please install the Docker Compose plugin first."
     exit 1
 fi
 
@@ -33,13 +33,40 @@ pnpm install
 echo "Building shared packages..."
 pnpm --filter @phenol/types build
 
-# Copy environment file and generate a local JWT secret
+# Copy the environment template and rotate the example JWT secret.
 if [ ! -f .env ]; then
     echo "Creating .env file from template..."
     cp .env.example .env
-    node -e "const fs=require('fs');const p='.env';const s=require('crypto').randomBytes(48).toString('base64');fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace(/^JWT_SECRET=.*$/m,'JWT_SECRET=\"'+s+'\"'))"
-    echo "Generated a local JWT_SECRET. Update any other .env values you need."
 fi
+
+node <<'NODE'
+const fs = require('fs');
+const crypto = require('crypto');
+
+const envPath = '.env';
+const placeholders = new Set([
+  'your-secret-key',
+  'your-super-secret-jwt-key-change-in-production',
+  'replace-with-a-long-random-secret',
+]);
+const text = fs.readFileSync(envPath, 'utf8');
+const match = text.match(/^JWT_SECRET=(.*)$/m);
+const current = match
+  ? match[1].trim().replace(/^["']|["']$/g, '')
+  : '';
+
+if (!match || current.length === 0 || placeholders.has(current)) {
+  const secret = crypto.randomBytes(48).toString('base64');
+  const replacement = `JWT_SECRET="${secret}"`;
+  const updated = match
+    ? text.replace(/^JWT_SECRET=.*$/m, replacement)
+    : `${text.trimEnd()}\n${replacement}\n`;
+  fs.writeFileSync(envPath, updated);
+  console.log('Generated a local JWT_SECRET.');
+} else {
+  console.log('Keeping the existing JWT_SECRET.');
+}
+NODE
 
 # Export the root .env so Prisma CLI commands can read DATABASE_URL
 set -a

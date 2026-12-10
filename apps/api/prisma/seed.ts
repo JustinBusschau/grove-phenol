@@ -121,105 +121,311 @@ async function seedUsers(adminRoleId: string, clinicianRoleId: string) {
   });
 }
 
-async function seedDevelopmentData() {
-  const medications = [
-    {
-      name: 'Epinephrine',
-      description: 'Emergency cardiac medication',
-      concentration: '1 mg/mL',
-      unit: 'mg',
-    },
-    {
-      name: 'Dopamine',
-      description: 'Inotropic support medication',
-      concentration: '400 mg/250 mL',
-      unit: 'mcg/kg/min',
-    },
-    {
-      name: 'Norepinephrine',
-      description: 'Vasopressor for hypotension',
-      concentration: '8 mg/250 mL',
-      unit: 'mcg/min',
-    },
-    {
-      name: 'Insulin',
-      description: 'Blood glucose management',
-      concentration: '100 units/mL',
-      unit: 'units/hour',
-    },
-  ];
+async function upsertMedication(data: {
+  name: string;
+  description: string;
+  concentration: string;
+  unit: string;
+}) {
+  const existing = await prisma.medication.findFirst({
+    where: { name: data.name },
+  });
+  return existing ?? prisma.medication.create({ data });
+}
 
-  for (const medication of medications) {
-    const existing = await prisma.medication.findFirst({
-      where: { name: medication.name },
-    });
-    if (!existing) {
-      await prisma.medication.create({ data: medication });
-    }
+async function upsertProcessTemplate(data: {
+  name: string;
+  description: string;
+  medicationId?: string;
+  steps: Array<{ title: string; description: string; order: number }>;
+}) {
+  const existing = await prisma.processTemplate.findFirst({
+    where: { name: data.name },
+    orderBy: [{ isActive: 'desc' }, { version: 'desc' }],
+    include: { steps: { orderBy: { order: 'asc' } } },
+  });
+  if (existing) {
+    return existing;
   }
 
-  const checklistSteps = [
-    {
-      title: 'Verify Patient Identity',
-      description:
-        'Confirm patient name, date of birth, and medical record number',
-      order: 1,
+  return prisma.processTemplate.create({
+    data: {
+      name: data.name,
+      description: data.description,
+      medicationId: data.medicationId,
+      version: 1,
+      isActive: true,
+      steps: { create: data.steps },
     },
-    {
-      title: 'Review Medication Order',
-      description:
-        'Verify medication, dose, route, and frequency against provider orders',
-      order: 2,
-    },
-    {
-      title: 'Check Allergies',
-      description: 'Review patient allergies and medication interactions',
-      order: 3,
-    },
-    {
-      title: 'Prepare Equipment',
-      description: 'Gather infusion pump, IV tubing, and medication',
-      order: 4,
-    },
-    {
-      title: 'Calculate Dose',
-      description: 'Verify dosage calculations and concentration',
-      order: 5,
-    },
-    {
-      title: 'Label Infusion',
-      description: 'Apply medication label with all required information',
-      order: 6,
-    },
-    {
-      title: 'Prime Tubing',
-      description: 'Prime IV tubing and remove air bubbles',
-      order: 7,
-    },
-    {
-      title: 'Connect to Patient',
-      description: 'Establish IV access and connect infusion',
-      order: 8,
-    },
-    {
-      title: 'Set Pump Parameters',
-      description: 'Program infusion pump with correct rate and dose',
-      order: 9,
-    },
-    {
-      title: 'Start Infusion',
-      description: 'Begin infusion and document start time',
-      order: 10,
-    },
-  ];
+    include: { steps: { orderBy: { order: 'asc' } } },
+  });
+}
 
-  for (const step of checklistSteps) {
-    const existing = await prisma.checklistStep.findFirst({
-      where: { title: step.title, checklistId: null },
+async function upsertVariant(
+  medicationId: string,
+  label: string,
+  packSize: string
+) {
+  const existing = await prisma.medicationVariant.findFirst({
+    where: { medicationId, packSize },
+  });
+  return (
+    existing ??
+    prisma.medicationVariant.create({
+      data: { medicationId, label, packSize, isActive: true },
+    })
+  );
+}
+
+async function seedStockDelivery(
+  medicationId: string,
+  supplierReference: string,
+  receivedAt: string,
+  lines: Array<{
+    variantId: string;
+    lotNumber: string;
+    expiry: string;
+    expiresAt: string;
+    quantity: number;
+  }>
+) {
+  const existing = await prisma.medicationStockDelivery.findFirst({
+    where: { medicationId, supplierReference },
+  });
+  if (existing) return existing;
+
+  return prisma.medicationStockDelivery.create({
+    data: {
+      medicationId,
+      supplierReference,
+      receivedAt: new Date(receivedAt),
+      vials: {
+        create: lines.flatMap((line) =>
+          Array.from({ length: line.quantity }, () => ({
+            variantId: line.variantId,
+            lotNumber: line.lotNumber,
+            expiry: line.expiry,
+            expiresAt: new Date(line.expiresAt),
+          }))
+        ),
+      },
+    },
+  });
+}
+
+async function upsertPatient(reference: string, displayLabel: string) {
+  const existing = await prisma.patient.findUnique({ where: { reference } });
+  if (existing) {
+    return existing;
+  }
+  return prisma.patient.create({
+    data: { reference, displayLabel, status: 'ACTIVE' },
+  });
+}
+
+async function seedDevelopmentData() {
+  const epinephrine = await upsertMedication({
+    name: 'Epinephrine',
+    description: 'Emergency cardiac medication',
+    concentration: '1 mg/mL',
+    unit: 'mg',
+  });
+  const immunoglobulin = await upsertMedication({
+    name: 'Immunoglobulin',
+    description: 'Subcutaneous immunoglobulin infusion',
+    concentration: '20 g/200 mL',
+    unit: 'g',
+  });
+  await upsertMedication({
+    name: 'Dopamine',
+    description: 'Inotropic support medication',
+    concentration: '400 mg/250 mL',
+    unit: 'mcg/kg/min',
+  });
+  await upsertMedication({
+    name: 'Insulin',
+    description: 'Blood glucose management',
+    concentration: '100 units/mL',
+    unit: 'units/hour',
+  });
+
+  const tenMl = await upsertVariant(immunoglobulin.id, '10 mL vial', '10mL');
+  const eightMl = await upsertVariant(immunoglobulin.id, '8 mL vial', '8mL');
+  const twoMl = await upsertVariant(immunoglobulin.id, '2 mL vial', '2mL');
+
+  await seedStockDelivery(immunoglobulin.id, 'PH-DEL-001', '2026-01-15', [
+    {
+      variantId: tenMl.id,
+      lotNumber: 'PH-123Q',
+      expiry: '04/2027',
+      expiresAt: '2027-04-30T00:00:00.000Z',
+      quantity: 12,
+    },
+  ]);
+  await seedStockDelivery(immunoglobulin.id, 'PH-DEL-002', '2026-03-01', [
+    {
+      variantId: tenMl.id,
+      lotNumber: 'PH-156Y',
+      expiry: '06/2027',
+      expiresAt: '2027-06-30T00:00:00.000Z',
+      quantity: 10,
+    },
+    {
+      variantId: eightMl.id,
+      lotNumber: 'PH-156K',
+      expiry: '06/2027',
+      expiresAt: '2027-06-30T00:00:00.000Z',
+      quantity: 2,
+    },
+    {
+      variantId: twoMl.id,
+      lotNumber: 'PH-156P',
+      expiry: '06/2027',
+      expiresAt: '2027-06-30T00:00:00.000Z',
+      quantity: 2,
+    },
+  ]);
+
+  const scigTemplate = await upsertProcessTemplate({
+    name: 'SCIg infusion',
+    description: 'Subcutaneous immunoglobulin infusion process',
+    medicationId: immunoglobulin.id,
+    steps: [
+      {
+        title: 'Confirm patient reference',
+        description: 'Check the selected patient against the run record',
+        order: 1,
+      },
+      {
+        title: 'Review medication order',
+        description: 'Verify medication, dose, route and frequency',
+        order: 2,
+      },
+      {
+        title: 'Check allergies',
+        description: 'Review known allergies and interactions',
+        order: 3,
+      },
+      {
+        title: 'Prepare equipment',
+        description: 'Gather pump, tubing and medication',
+        order: 4,
+      },
+      {
+        title: 'Calculate dose',
+        description: 'Verify dosage calculation and concentration',
+        order: 5,
+      },
+      {
+        title: 'Label infusion',
+        description: 'Apply the required medication label',
+        order: 6,
+      },
+      {
+        title: 'Connect and start infusion',
+        description: 'Establish access, connect and start the infusion',
+        order: 7,
+      },
+    ],
+  });
+
+  await upsertProcessTemplate({
+    name: 'Standard observations',
+    description: 'Routine observations process without medication',
+    steps: [
+      {
+        title: 'Confirm patient reference',
+        description: 'Check the selected patient against the run record',
+        order: 1,
+      },
+      {
+        title: 'Record baseline observations',
+        description: 'Record the required baseline observations',
+        order: 2,
+      },
+      {
+        title: 'Repeat observations',
+        description: 'Repeat observations at the required interval',
+        order: 3,
+      },
+      {
+        title: 'Escalate abnormal findings',
+        description: 'Follow the escalation process for abnormal findings',
+        order: 4,
+      },
+    ],
+  });
+
+  await upsertProcessTemplate({
+    name: 'Emergency infusion',
+    description: 'Emergency medication infusion process',
+    medicationId: epinephrine.id,
+    steps: [
+      {
+        title: 'Confirm patient reference',
+        description: 'Check the selected patient against the run record',
+        order: 1,
+      },
+      {
+        title: 'Confirm emergency indication',
+        description: 'Verify the indication and prescribed dose',
+        order: 2,
+      },
+      {
+        title: 'Prepare emergency equipment',
+        description: 'Gather infusion and resuscitation equipment',
+        order: 3,
+      },
+      {
+        title: 'Administer and monitor',
+        description: 'Administer the infusion and monitor the patient',
+        order: 4,
+      },
+    ],
+  });
+
+  const alex = await upsertPatient('PT-DEMO0001', 'AlexM');
+  await upsertPatient('PT-DEMO0002', 'SamR');
+  await prisma.patient.upsert({
+    where: { reference: 'PT-DEMO0003' },
+    update: {},
+    create: {
+      reference: 'PT-DEMO0003',
+      displayLabel: 'ArchivedA',
+      status: 'ARCHIVED',
+    },
+  });
+
+  const clinician = await prisma.user.findUnique({
+    where: { email: 'clinician@phenol.local' },
+    select: { id: true },
+  });
+  if (!clinician) {
+    throw new Error('Development clinician was not seeded');
+  }
+
+  const existingRun = await prisma.checklistRun.findFirst({
+    where: { patientId: alex.id, templateId: scigTemplate.id },
+    select: { id: true },
+  });
+  if (!existingRun) {
+    await prisma.checklistRun.create({
+      data: {
+        patientId: alex.id,
+        templateId: scigTemplate.id,
+        templateVersion: scigTemplate.version,
+        clinicianId: clinician.id,
+        status: 'DRAFT',
+        notes: 'Sample local run. Do not add identifying patient details.',
+        steps: {
+          create: scigTemplate.steps.map((step) => ({
+            title: step.title,
+            description: step.description,
+            order: step.order,
+          })),
+        },
+      },
     });
-    if (!existing) {
-      await prisma.checklistStep.create({ data: step });
-    }
   }
 }
 

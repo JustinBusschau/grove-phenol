@@ -55,6 +55,33 @@ describe('HealthController', () => {
     );
   });
 
+  it('warms the API and database when the database check succeeds', async () => {
+    prisma.$queryRaw.mockResolvedValue([{ '?column?': 1 }]);
+
+    const result = await controller.getWarm();
+
+    expect(result).toMatchObject({
+      status: 'warmed',
+      service: 'phenol-api',
+      checks: { api: true, database: true },
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 503 from warm-up without leaking the database error', async () => {
+    prisma.$queryRaw.mockRejectedValue(new Error('connection refused'));
+
+    await expect(controller.getWarm()).rejects.toMatchObject({
+      response: {
+        status: 'not_warmed',
+        checks: { api: true, database: false },
+      },
+    });
+    await expect(controller.getWarm()).rejects.toBeInstanceOf(
+      ServiceUnavailableException
+    );
+  });
+
   it('reports liveness without checking the database', () => {
     const result = controller.getLiveness();
 

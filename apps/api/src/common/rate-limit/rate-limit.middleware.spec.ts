@@ -72,6 +72,35 @@ describe('RateLimitMiddleware', () => {
     expect(response.setHeader).not.toHaveBeenCalled();
   });
 
+  it('rate limits warm-up and readiness calls that wake the database', () => {
+    const middleware = createMiddleware({ RATE_LIMIT_MAX: '1' });
+    const response = createResponse();
+    const next = createNext();
+
+    middleware.use(
+      createRequest('/health/warm', '203.0.113.20'),
+      response as unknown as Response,
+      next
+    );
+    const blockedWarm = createResponse();
+    middleware.use(
+      createRequest('/health/warm', '203.0.113.20'),
+      blockedWarm as unknown as Response,
+      next
+    );
+    const blockedReadiness = createResponse();
+    middleware.use(
+      createRequest('/health/ready', '203.0.113.20'),
+      blockedReadiness as unknown as Response,
+      next
+    );
+
+    expect(response.setHeader).toHaveBeenCalledWith('RateLimit-Limit', '1');
+    expect(blockedWarm.status).toHaveBeenCalledWith(429);
+    expect(blockedReadiness.status).toHaveBeenCalledWith(429);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
   it('allows requests up to the limit and returns 429 afterwards', () => {
     const middleware = createMiddleware({ RATE_LIMIT_MAX: '2' });
     const first = createResponse();

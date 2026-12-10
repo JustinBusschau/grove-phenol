@@ -2,6 +2,17 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { getErrorMessage } from '../../lib/api-error'
 import { login, saveAuthData } from '../../lib/auth'
 
 export default function LoginPage() {
@@ -25,68 +36,64 @@ export default function LoginPage() {
       saveAuthData(result.access_token, result.user)
       router.push('/dashboard')
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Login failed')
+      setError(getErrorMessage(error, 'Login failed'))
     } finally {
       setIsLoading(false)
     }
   }
 
   return (
-    <div className="card" style={{ maxWidth: '400px', margin: '0 auto' }}>
-      <div className="card-header">
-        <h1 className="card-title">Login</h1>
-      </div>
+    <div className="mx-auto w-full max-w-sm py-6 sm:py-10">
+      <Card>
+        <CardHeader>
+          <CardTitle>Login</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {sessionExpired && (
+            <Alert>
+              <AlertDescription>
+                Your session has expired. Please log in again.
+              </AlertDescription>
+            </Alert>
+          )}
 
-      {sessionExpired && (
-        <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
-          Your session has expired. Please log in again.
-        </div>
-      )}
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
 
-      {error && (
-        <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
-          {error}
-        </div>
-      )}
+          <form className="space-y-4" onSubmit={handleSubmit}>
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                type="email"
+                id="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
 
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label htmlFor="email" className="form-label">
-            Email
-          </label>
-          <input
-            type="email"
-            id="email"
-            className="form-input"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                type="password"
+                id="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
 
-        <div className="form-group">
-          <label htmlFor="password" className="form-label">
-            Password
-          </label>
-          <input
-            type="password"
-            id="password"
-            className="form-input"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </div>
-
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={isLoading}
-          style={{ width: '100%' }}
-        >
-          {isLoading ? 'Logging in...' : 'Login'}
-        </button>
-      </form>
+            <Button type="submit" className="w-full" disabled={isLoading}>
+              {isLoading ? 'Logging in...' : 'Login'}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   )
 }

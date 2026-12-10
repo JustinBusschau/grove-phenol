@@ -3,28 +3,38 @@ import { validate } from 'class-validator';
 import { CreateChecklistDto } from './create-checklist.dto';
 
 describe('CreateChecklistDto', () => {
-  it('accepts an opaque non-identifying patient reference', async () => {
+  it('accepts patient and template IDs with optional notes', async () => {
     const dto = plainToInstance(CreateChecklistDto, {
-      patientId: 'PT-ABC123',
+      patientId: 'patient-1',
+      templateId: 'template-1',
       notes: 'Prepared for morning round',
     });
 
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
-  it('rejects patient names and other identifying text', async () => {
+  it.each(['patientId', 'templateId'])(
+    'requires %s so runs always reference both records',
+    async (field) => {
+      const dto = plainToInstance(CreateChecklistDto, {
+        patientId: 'patient-1',
+        templateId: 'template-1',
+      });
+      delete (dto as unknown as Record<string, unknown>)[field];
+
+      const errors = await validate(dto);
+      expect(errors.map((error) => error.property)).toContain(field);
+    }
+  );
+
+  it('rejects notes that are too long for the audit record', async () => {
     const dto = plainToInstance(CreateChecklistDto, {
-      patientId: 'Jane Doe 1980-01-01',
+      patientId: 'patient-1',
+      templateId: 'template-1',
+      notes: 'x'.repeat(1001),
     });
 
     const errors = await validate(dto);
-    expect(errors.map((error) => error.property)).toContain('patientId');
-  });
-
-  it('rejects a missing patient reference', async () => {
-    const dto = plainToInstance(CreateChecklistDto, {});
-
-    const errors = await validate(dto);
-    expect(errors.map((error) => error.property)).toContain('patientId');
+    expect(errors.map((error) => error.property)).toEqual(['notes']);
   });
 });

@@ -148,18 +148,22 @@ describe('DashboardPage', () => {
     render(<DashboardPage />)
 
     fireEvent.click(await screen.findByRole('button', { name: /new checklist/i }))
-    fireEvent.click(screen.getByRole('button', { name: /view medications/i }))
+    fireEvent.click(screen.getByRole('button', { name: /check inventory/i }))
+    fireEvent.click(screen.getByRole('button', { name: /new patient/i }))
 
-    expect(mockPush).toHaveBeenCalledWith('/checklists')
-    expect(mockPush).toHaveBeenCalledWith('/medications')
+    expect(mockPush).toHaveBeenCalledWith('/checklists/new')
+    expect(mockPush).toHaveBeenCalledWith('/inventory')
+    expect(mockPush).toHaveBeenCalledWith('/patients/new')
   })
 
-  it('logs out through the auth helper', async () => {
+  it('places quick actions above recent medications', async () => {
     render(<DashboardPage />)
 
-    fireEvent.click(await screen.findByRole('button', { name: /^logout$/i }))
+    await screen.findByText('Immunoglobulin')
 
-    expect(mockedLogout).toHaveBeenCalledTimes(1)
-    expect(mockPush).toHaveBeenCalledWith('/login')
+    const headings = screen.getAllByRole('heading').map((heading) => heading.textContent)
+    expect(headings.indexOf('Quick actions')).toBeLessThan(
+      headings.indexOf('Recent medications')
+    )
   })
 })

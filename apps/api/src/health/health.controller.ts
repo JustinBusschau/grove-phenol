@@ -45,6 +45,35 @@ export class HealthController {
     };
   }
 
+  @Get('warm')
+  @ApiOperation({
+    summary: 'Wake the API process and database before a planned work period',
+  })
+  async getWarm() {
+    const dbStatus = await this.checkDatabase();
+
+    if (!dbStatus.connected) {
+      throw new ServiceUnavailableException({
+        status: 'not_warmed',
+        timestamp: new Date().toISOString(),
+        checks: {
+          api: true,
+          database: false,
+        },
+      });
+    }
+
+    return {
+      status: 'warmed',
+      timestamp: new Date().toISOString(),
+      service: 'phenol-api',
+      checks: {
+        api: true,
+        database: true,
+      },
+    };
+  }
+
   @Get('live')
   @ApiOperation({ summary: 'Liveness check endpoint' })
   getLiveness() {

@@ -12,8 +12,57 @@ export interface User {
 
 export interface Role {
   id: string;
-  name: 'admin' | 'clinician';
+  name: 'ADMIN' | 'CLINICIAN';
   description: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type PatientStatus = 'ACTIVE' | 'ARCHIVED';
+
+/**
+ * displayLabel is the single signed-off MVP PII exception: preferred name plus
+ * surname initial, for example "JustinB". Do not add further identifying data.
+ */
+export interface Patient {
+  id: string;
+  reference: string;
+  displayLabel: string;
+  status: PatientStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MedicationVariant {
+  id: string;
+  medicationId: string;
+  label: string;
+  packSize: string;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MedicationStockDelivery {
+  id: string;
+  medicationId: string;
+  receivedAt: Date;
+  supplierReference?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  vials?: MedicationStockVial[];
+}
+
+export interface MedicationStockVial {
+  id: string;
+  deliveryId: string;
+  variantId: string;
+  lotNumber: string;
+  expiry: string;
+  expiresAt: Date;
+  isAvailable: boolean;
+  administeredAt?: Date;
+  administeredBy?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,26 +74,73 @@ export interface Medication {
   concentration: string;
   unit: string;
   isActive: boolean;
+  variants?: MedicationVariant[];
+  stockDeliveries?: MedicationStockDelivery[];
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface InfusionChecklist {
+export interface ProcessStepTemplate {
+  id: string;
+  templateId: string;
+  title: string;
+  description?: string;
+  order: number;
+  createdAt: Date;
+}
+
+export interface ProcessTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  version: number;
+  isActive: boolean;
+  medicationId?: string;
+  medication?: Medication;
+  steps: ProcessStepTemplate[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type ChecklistStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+
+export interface ChecklistRunVialSelection {
+  id: string;
+  runId: string;
+  vialId: string;
+  variantId: string;
+  deliveryId: string;
+  label: string;
+  packSize: string;
+  lotNumber: string;
+  expiry: string;
+  expiresAt: Date;
+  administeredAt: Date;
+  administeredBy: string;
+  createdAt: Date;
+}
+
+export interface ChecklistRun {
   id: string;
   patientId: string;
-  medicationId: string;
-  status: 'draft' | 'active' | 'completed' | 'cancelled';
+  templateId: string;
+  templateVersion: number;
+  status: ChecklistStatus;
   startedAt?: Date;
   completedAt?: Date;
   clinicianId: string;
   notes?: string;
+  patient?: Patient;
+  template?: ProcessTemplate;
+  steps?: ChecklistRunStep[];
+  vialSelections?: ChecklistRunVialSelection[];
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface ChecklistStep {
+export interface ChecklistRunStep {
   id: string;
-  checklistId: string;
+  runId: string;
   title: string;
   description?: string;
   order: number;
@@ -62,6 +158,8 @@ export interface AuditEvent {
   action: string;
   resourceType: string;
   resourceId: string;
+  checklistRunId?: string;
+  checklistRunStepId?: string;
   oldValues?: Record<string, any>;
   newValues?: Record<string, any>;
   ipAddress: string;

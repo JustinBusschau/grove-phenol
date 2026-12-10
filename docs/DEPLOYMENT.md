@@ -14,13 +14,30 @@ The first verified production deployment was GitHub Actions run `46174373278` on
 
 Not live yet:
 
-- NestJS API hosting.
-- PostgreSQL/Neon database.
-- Authentication against a live API.
-- Medication, checklist, audit, or treatment workflows.
+- User, medication, patient, process-template, checklist-run and audit workflow routes in production; they remain unregistered until `ENABLE_WORKFLOW_ROUTES` is explicitly enabled.
+- Paid always-on API hosting; Render Free still sleeps after 15 idle minutes.
+- A completed managed Neon backup/restore rehearsal.
 - Any claim that the clinical MVP is operational.
 
-The deployed static build uses `https://api.example.invalid` as the API hostname placeholder, so login is UI-only and cannot authenticate users yet.
+The deployed static build targets the live Render API at `https://phenol-api.onrender.com`; health and authentication are live, but clinical workflow routes are not.
+
+## Free-tier warm-up
+
+The API and database can be asleep after 15 idle minutes. Before a planned test session, wake them with the read-only warm-up helper:
+
+```bash
+API_URL=https://phenol-api.onrender.com bash scripts/warm-api.sh
+```
+
+`GET /health/warm` makes one `SELECT 1` and returns `{ "status": "warmed", "checks": { "api": true, "database": true } }`. It is unauthenticated, rate-limited and does not write data or return connection details. The helper allows up to five minutes by default; override with `WARM_TIMEOUT_SECONDS` if needed.
+
+For predictable sessions, schedule the helper shortly before use, for example weekday 09:25 for 09:30 treatments:
+
+```cron
+25 9 * * 1-5 API_URL=https://phenol-api.onrender.com /path/to/warm-api.sh
+```
+
+Only `/health` and `/health/live` are exempt from rate limiting. `/health/ready` and `/health/warm` are throttled because they wake Neon. Warm-up does not warm caches or static files: Cloudflare Pages serves the web app statically and the API has no cache. Callers should still allow about a minute for the first usable request after idle and retry once if needed.
 
 ## Required check
 
@@ -99,32 +116,44 @@ The verified run produced an artifact containing `https://api.example.invalid` a
 
 ## Next API and database slice
 
-The agreed starting point is Neon Free Postgres plus a Render Free Docker web service for the NestJS API. The first live API slice is limited to health, authentication and seeded roles. Medication, checklist, audit and treatment workflows remain unexposed until this slice has been verified.
+The agreed starting point is Neon Free Postgres plus a Render Free Docker web service for the NestJS API. The first live API slice is limited to health, authentication and seeded roles. Medication, patient, process-template, checklist-run, audit and treatment workflows remain unexposed until this slice has been verified.
 
 Hosting constraints:
 
 - Neon Free has no monthly fee, 1 GB storage per project, 100 CU-hours per project per month, and compute that scales to zero after five idle minutes.
 - Render Free has no monthly fee and supports Dockerfile deploys, but spins down after 15 idle minutes and takes about a minute to wake. Render documents free instances as unsuitable for production applications.
-- Do not describe this as a production clinical system while it uses free instances. Before a clinician pilot, move the API to a paid always-on Render instance; the database can remain on Neon Free until its limits are approached.
+- Do not describe this as a production clinical system while it uses free instances. Cold starts are accepted for internal MVP testing; before a clinician pilot, decide whether to accept them with explicit sign-off or move the API to always-on compute. See [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md).
 
 The pending change set addresses the blockers for this thin slice:
 
 - Startup validates `DATABASE_URL` and `JWT_SECRET`, rejects known placeholder secrets, and requires `WEB_URL` plus a long JWT secret in production.
 - JWT signing and verification share one configured secret through `JwtModule.registerAsync`; no code fallback remains.
-- The seed hashes passwords, takes production bootstrap credentials from environment variables, and skips sample medications/checklist steps in production.
+- The seed hashes passwords, takes production bootstrap credentials from environment variables, and skips sample medications, process templates, synthetic patients and checklist runs in production.
 - `render.yaml` starts the API via `apps/api/scripts/start.sh`, which runs `prisma migrate deploy` using Neon's direct connection, then seeds roles and bootstrap users with `NODE_ENV=production` over the pooled connection, and finally starts the API. This is idempotent and works on Render Free, which cannot open a Shell or reliably run `initialDeployHook`.
-- In production only the health and auth modules are registered; user, medication and checklist routes stay local-only.
+- In production only the health and auth modules are registered unless `ENABLE_WORKFLOW_ROUTES` is explicitly enabled; user, medication, patient, process-template and checklist-run routes stay local-only by default.
 - `/health/ready` returns 503 on database failure without leaking raw database errors, while `/health/live` stays suitable for liveness checks.
 - Production CORS allows only `WEB_URL`; the Docker build context excludes local `.env` files.
 
 Known limitations of this slice:
 
-- On the pending hardening branch, audit events record a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. Write bodies use validated DTOs and Swagger documents bearer auth plus `400`/`401`/`403`/`404`/`409` responses. The web app clears local auth and redirects on `401`, and shows a permission error on `403`. These routes are still not registered in production, so the workflow API remains deferred until deliberately exposed.
-- The pending branch also applies a fixed-window rate limiter: 100 requests per minute per client IP, with a stricter 10 login attempts per 15 minutes. Health probes are exempt. It is in-memory and per process, which is adequate for the current single Render instance but requires a shared store before multiple instances or clinical hosting. Swagger `/api/docs` stays available in development and is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION=true` is set explicitly.
-- Patient identity is represented only by an opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`; names, dates of birth and other identifying values are rejected by `CreateChecklistDto`.
+- The hardening in `main` records a sanitised user agent and an IP resolved by Express using an explicit `TRUST_PROXY_HOPS` setting, and each checklist write shares one Prisma transaction with its audit event. Client-supplied `X-Forwarded-For` and `CF-Connecting-IP` headers are not trusted directly. Write bodies use validated DTOs and Swagger documents bearer auth plus `400`/`401`/`403`/`404`/`409` responses. The web app clears local auth and redirects on `401`, and shows a permission error on `403`. These routes remain unregistered in production until deliberately exposed.
+- The API also applies a fixed-window rate limiter: 100 requests per minute per client IP, with a stricter 10 login attempts per 15 minutes. Only `/health` and `/health/live` are exempt; `/health/ready` and `/health/warm` are throttled because they wake Neon. It is in-memory and per process, which is adequate for the current single Render instance but requires a shared store before multiple instances or clinical hosting. Swagger `/api/docs` stays available in development and is disabled in production unless `ENABLE_SWAGGER_IN_PRODUCTION=true` is set explicitly.
+- Patient identity uses a server-generated opaque `PT-...` reference, as documented in `apps/api/AGENTS.md`. The single signed-off exception is `Patient.displayLabel` in the form `{PreferredName}{SurnameInitial}`, for example `JustinB`; it exists to make in-home patient selection usable. Checklist creation accepts database IDs for an existing patient and process template, so it never accepts a raw reference or identifying text. DOB, NHS number, hospital number, MRN, full surname and free-text patient notes remain prohibited.
 - Render Free sleeps after 15 idle minutes and is not suitable as a production clinical host.
 
 The static web build now targets the live API through the repository-level `NEXT_PUBLIC_API_URL` variable. The published `/login` and `/dashboard` chunks contain `https://phenol-api.onrender.com` and no longer contain the `http://localhost:23001` fallback.
+
+## Controlled workflow exposure
+
+`ENABLE_WORKFLOW_ROUTES` is fail-closed in production. Outside production, users, medications, patients, process templates and checklist runs are always registered so local development is unchanged. In production they are omitted unless the value is exactly `true` or `1`. The Render blueprint currently sets it to `false`, so workflow routes remain unregistered.
+
+This slice only prepares the switch; it does not expose clinical workflows. Paid always-on hosting is not required to build or internally test the MVP; it is a pilot decision recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md). Before enabling the flag, a human must:
+
+1. Accept the current Render Free cold-start limitation for internal testing, or choose the hosting option for the pilot.
+2. Confirm the effective proxy-hop setting on the actual service, not just in `render.yaml`.
+3. Complete the managed Neon backup/restore rehearsal in [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
+4. Record an explicit workflow-exposure decision and deployment approval.
+5. Smoke-test 401/403 handling, invalid state transitions, audit events, rate-limit headers and the no-PII rules after exposure.
 
 ## Completed setup
 
@@ -145,7 +174,7 @@ Verified evidence:
 - `POST /auth/login` succeeds for both seeded roles using the Render `BOOTSTRAP_*` credentials; Nest returns 201 by default for POST.
 - Invalid credentials return 401.
 - CORS returns the Pages origin for `https://grove-phenol.pages.dev` and no allow-origin header for unrelated origins, including POST preflight.
-- `/users`, `/medications` and `/checklists` return 404 in production, so no clinical workflow is claimed live.
+- Workflow routes remain unregistered in production, so no clinical workflow is claimed live.
 - Published web chunks contain the Render hostname and no localhost fallback.
 
 Because Render Free cannot open a Shell and the one-time `initialDeployHook` produced no seed log lines, seeding was moved into `apps/api/scripts/start.sh`. It runs idempotently at API startup with `NODE_ENV=production`.
@@ -154,8 +183,19 @@ Remaining follow-ups:
 
 1. Record the live health, login and web-build evidence on the board tickets.
 2. Keep explicit deployment approval deferred until the workflow API and paid hosting decisions are made; see `PHENOL-122`.
-3. Move the API to paid always-on compute before any clinician pilot.
-4. Complete the managed Neon backup/restore rehearsal from `BACKUP_RESTORE.md`; the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
+3. Decide the hosting stance before any clinician pilot: accept free-tier cold starts with sign-off, or use the always-on option recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md).
+4. Complete the managed Neon backup/restore rehearsal from [BACKUP_RESTORE.md](BACKUP_RESTORE.md); the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
+5. Keep `ENABLE_WORKFLOW_ROUTES=false` until items 3 and 4 are done and a human explicitly approves workflow exposure.
+
+## Abuse-case verification (PHENOL-103)
+
+`apps/api/src/abuse-cases.spec.ts` exercises protected routes over HTTP with the real JWT and role guards and the production validation-pipe settings. It covers unauthenticated access, malformed and expired tokens, an unknown role, a clinician on admin-only archive/setup routes, invalid patient fields, unexpected identifying fields on checklist creation, an unknown negative `stock` field, an invalid state transition and a step from another checklist. All cases pass locally. No production workflow routes were exposed to run them.
+
+Findings for clinical product-owner acceptance:
+
+- There is no stock field or stock endpoint in this API. `stock: -5` is rejected as an unknown field, so no negative-stock mutation path exists; a future stock feature needs its own non-negative validation.
+- Free-text `notes` and cancellation `reason` accept any string within their length caps. Automated PII detection for those fields is not implemented, so this needs an explicit decision before a clinician pilot.
+- Rate limiting remains in-memory and per process; see the shared-store requirement above before scaling to multiple instances.
 
 ## Known repository conflicts
 

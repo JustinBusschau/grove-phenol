@@ -22,8 +22,8 @@ model User {
   updatedAt DateTime @updatedAt
 
   // Relations
-  checklists InfusionChecklist[]
-  auditEvents AuditEvent[]
+  checklistRuns ChecklistRun[]
+  auditEvents   AuditEvent[]
 
   @@map("users")
 }
@@ -41,65 +41,326 @@ model Role {
   @@map("roles")
 }
 
-model Medication {
-  id           String  @id @default(cuid())
-  name         String
-  description  String?
-  concentration String
-  unit         String
-  isActive     Boolean @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+// Patient identity is normally an opaque reference only. The displayLabel is
+// the single signed-off MVP exception: preferred name + surname initial, e.g.
+// "JustinB". It is captured only to make patient selection usable at home.
+// Never add DOB, NHS number, hospital number, MRN or free-text patient notes.
+model Patient {
+  id           String        @id @default(cuid())
+  reference    String        @unique
+  displayLabel String
+  status       PatientStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
   // Relations
-  checklists  InfusionChecklist[]
+  checklistRuns ChecklistRun[]
+
+  @@map("patients")
+}
+
+model Medication {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  concentration String
+  unit          String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  processTemplates ProcessTemplate[]
+  variants         MedicationVariant[]
+  stockDeliveries  MedicationStockDelivery[]
 
   @@map("medications")
 }
 
-model InfusionChecklist {
-  id          String   @id @default(cuid())
-  patientId   String
-  status      ChecklistStatus @default(DRAFT)
-  startedAt   DateTime?
-  completedAt DateTime?
-  clinicianId String
-  notes       String?
+// A pack-size presentation of a medication, e.g. "10 mL vial". Lot numbers,
+// expiry dates and physical stock live on MedicationStockVial, not here,
+// because each delivery can contain several lots of the same pack size.
+model MedicationVariant {
+  id           String   @id @default(cuid())
+  medicationId String
+  label        String
+  packSize     String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  medication Medication            @relation(fields: [medicationId], references: [id])
+  vials      MedicationStockVial[]
+
+  @@unique([medicationId, packSize])
+  @@map("medication_variants")
+}
+
+// One replenishment delivery. A single delivery can contain multiple pack
+// sizes, lots and expiry dates, matching what the supplier actually sends.
+model MedicationStockDelivery {
+  id                String   @id @default(cuid())
+  medicationId      String
+  receivedAt        DateTime
+  supplierReference String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  medication Medication            @relation(fields: [medicationId], references: [id])
+  vials      MedicationStockVial[]
+
+  @@map("medication_stock_deliveries")
+}
+
+// One physical vial in the store cupboard. Selecting a vial for a run marks
+// this exact record unavailable and creates an immutable run selection.
+model MedicationStockVial {
+  id             String    @id @default(cuid())
+  deliveryId     String
+  variantId      String
+  lotNumber      String
+  expiry         String
+  expiresAt      DateTime
+  isAvailable    Boolean   @default(true)
+  administeredAt DateTime?
+  administeredBy String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  delivery       MedicationStockDelivery    @relation(fields: [deliveryId], references: [id])
+  variant        MedicationVariant          @relation(fields: [variantId], references: [id])
+  administration ChecklistRunVialSelection?
+
+  @@index([variantId, isAvailable, expiresAt])
+  @@map("medication_stock_vials")
+}
+
+// A reusable process definition, e.g. "SCIg infusion" or "standard obs".
+model ProcessTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  version      Int      @default(1)
+  isActive     Boolean  @default(true)
   medicationId String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   // Relations
-  medication   Medication?  @relation(fields: [medicationId], references: [id])
-  clinician    User          @relation(fields: [clinicianId], references: [id])
-  steps        ChecklistStep[]
-  auditEvents  AuditEvent[]
+  medication  Medication?                 @relation(fields: [medicationId], references: [id])
+  steps       ProcessStepTemplate[]
+  consumables ProcessTemplateConsumable[]
+  runs        ChecklistRun[]
 
-  @@map("infusion_checklists")
+  @@unique([name, version])
+  @@map("process_templates")
 }
 
-model ChecklistStep {
-  id           String  @id @default(cuid())
-  title        String
-  description  String?
-  order        Int
-  isCompleted  Boolean @default(false)
-  completedAt  DateTime?
-  completedBy  String?
-  notes        String?
-  checklistId  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+model ProcessStepTemplate {
+  id          String   @id @default(cuid())
+  templateId  String
+  title       String
+  description String?
+  order       Int
+  createdAt   DateTime @default(now())
 
   // Relations
-  checklist   InfusionChecklist? @relation(fields: [checklistId], references: [id])
-  auditEvents  AuditEvent[]
+  template ProcessTemplate            @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  fields   ProcessStepTemplateField[]
 
-  @@map("checklist_steps")
+  @@unique([templateId, order])
+  @@map("process_step_templates")
+}
+
+// Optional labelled text a clinician can record for a template step, e.g.
+// "Temperature", "Blood pressure" or "Medication". Declaring fields here is
+// how the template says what can be captured; all values remain optional.
+model ProcessStepTemplateField {
+  id             String   @id @default(cuid())
+  templateStepId String
+  label          String
+  order          Int
+  createdAt      DateTime @default(now())
+
+  // Relations
+  templateStep ProcessStepTemplate @relation(fields: [templateStepId], references: [id], onDelete: Cascade)
+
+  @@unique([templateStepId, order])
+  @@map("process_step_template_fields")
+}
+
+// One use of a process template for one active patient by one clinician.
+// The patient is linked here, not on the template: the template is generic.
+model ChecklistRun {
+  id                           String          @id @default(cuid())
+  patientId                    String
+  templateId                   String
+  templateVersion              Int
+  status                       ChecklistStatus @default(DRAFT)
+  startedAt                    DateTime?
+  completedAt                  DateTime?
+  clinicianId                  String
+  notes                        String?
+  extraConsumablesChecked      Boolean         @default(false)
+  extraConsumablesReason       String?
+  plannedConsumablesDeductedAt DateTime?
+  createdAt                    DateTime        @default(now())
+  updatedAt                    DateTime        @updatedAt
+
+  // Relations
+  patient        Patient                     @relation(fields: [patientId], references: [id])
+  template       ProcessTemplate             @relation(fields: [templateId], references: [id])
+  clinician      User                        @relation(fields: [clinicianId], references: [id])
+  steps          ChecklistRunStep[]
+  consumables    ChecklistRunConsumable[]
+  auditEvents    AuditEvent[]
+  vialSelections ChecklistRunVialSelection[]
+
+  @@map("checklist_runs")
+}
+
+model ChecklistRunStep {
+  id          String    @id @default(cuid())
+  runId       String
+  title       String
+  description String?
+  order       Int
+  isCompleted Boolean   @default(false)
+  completedAt DateTime?
+  completedBy String?
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  run         ChecklistRun            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  fields      ChecklistRunStepField[]
+  auditEvents AuditEvent[]
+
+  @@unique([runId, order])
+  @@map("checklist_run_steps")
+}
+
+// The labelled fields a run step was created with, copied from the template
+// version so later template edits cannot rewrite a historical run. Values are
+// optional free text and stay null until the clinician records them.
+model ChecklistRunStepField {
+  id        String   @id @default(cuid())
+  runStepId String
+  label     String
+  order     Int
+  value     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  runStep ChecklistRunStep @relation(fields: [runStepId], references: [id], onDelete: Cascade)
+
+  @@unique([runStepId, order])
+  @@map("checklist_run_step_fields")
+}
+
+enum ConsumableTrackingMode {
+  DISCRETE
+  CONTINUOUS
+}
+
+model Consumable {
+  id           String                 @id @default(cuid())
+  name         String                 @unique
+  description  String?
+  stockCount   Int                    @default(0)
+  isActive     Boolean                @default(true)
+  trackingMode ConsumableTrackingMode @default(DISCRETE)
+  isInUse      Boolean                @default(false)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  // Relations
+  templateItems ProcessTemplateConsumable[]
+  runItems      ChecklistRunConsumable[]
+
+  @@map("consumables")
+}
+
+// A consumable required by a process template, in the order the clinician
+// should access/check it, with the expected quantity to use per run. When
+// stepOrder is set, the consumable is expected to be used at that template
+// step (for example "Prepare consumables" or "Consumables: Dressing towel").
+model ProcessTemplateConsumable {
+  id           String   @id @default(cuid())
+  templateId   String
+  consumableId String
+  quantity     Int
+  order        Int
+  stepOrder    Int?
+  createdAt    DateTime @default(now())
+
+  // Relations
+  template   ProcessTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  consumable Consumable      @relation(fields: [consumableId], references: [id])
+
+  @@unique([templateId, consumableId])
+  @@unique([templateId, order])
+  @@map("process_template_consumables")
+}
+
+// Snapshot of the consumables planned for a run. Planned quantities are
+// deducted on start and restored on cancellation; extra quantities are
+// deducted when the clinician records the end-of-run over-use check.
+model ChecklistRunConsumable {
+  id                       String                 @id @default(cuid())
+  runId                    String
+  consumableId             String
+  name                     String
+  plannedQuantity          Int
+  extraQuantity            Int                    @default(0)
+  order                    Int
+  stepOrder                Int?
+  trackingMode             ConsumableTrackingMode @default(DISCRETE)
+  enoughForAnotherTreatment Boolean?
+  unitConsumed             Boolean                @default(false)
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
+
+  // Relations
+  run        ChecklistRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  consumable Consumable   @relation(fields: [consumableId], references: [id])
+
+  @@unique([runId, consumableId])
+  @@unique([runId, order])
+  @@map("checklist_run_consumables")
+}
+
+// Immutable record of the exact vial(s) administered for a run. Lot, expiry,
+// pack size and source delivery are snapshotted at the point of administration.
+model ChecklistRunVialSelection {
+  id             String   @id @default(cuid())
+  runId          String
+  vialId         String   @unique
+  variantId      String
+  deliveryId     String
+  label          String
+  packSize       String
+  lotNumber      String
+  expiry         String
+  expiresAt      DateTime
+  administeredAt DateTime @default(now())
+  administeredBy String
+  createdAt      DateTime @default(now())
+
+  // Relations
+  run  ChecklistRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  vial MedicationStockVial @relation(fields: [vialId], references: [id])
+
+  @@map("checklist_run_vial_selections")
 }
 
 model AuditEvent {
-  id          String   @id @default(cuid())
+  id           String   @id @default(cuid())
   userId       String
   action       String
   resourceType String
@@ -107,15 +368,15 @@ model AuditEvent {
   oldValues    Json?
   newValues    Json?
   ipAddress    String
-  userAgent     String
+  userAgent    String
   createdAt    DateTime @default(now())
 
   // Relations
-  user         User         @relation(fields: [userId], references: [id])
-  checklist    InfusionChecklist? @relation(fields: [checklistId], references: [id])
-  checklistStep ChecklistStep? @relation(fields: [checklistStepId], references: [id])
-  checklistId  String?
-  checklistStepId String?
+  user               User              @relation(fields: [userId], references: [id])
+  checklistRun       ChecklistRun?     @relation(fields: [checklistRunId], references: [id])
+  checklistRunStep   ChecklistRunStep? @relation(fields: [checklistRunStepId], references: [id])
+  checklistRunId     String?
+  checklistRunStepId String?
 
   @@map("audit_events")
 }
@@ -123,6 +384,11 @@ model AuditEvent {
 enum RoleName {
   ADMIN
   CLINICIAN
+}
+
+enum PatientStatus {
+  ACTIVE
+  ARCHIVED
 }
 
 enum ChecklistStatus {
