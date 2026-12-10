@@ -433,6 +433,96 @@ describe('ProcessTemplatesService', () => {
       expect(prismaMocks.$transaction).not.toHaveBeenCalled();
       expect(prismaMocks.consumable.findUnique).not.toHaveBeenCalled();
     });
+
+    it('rejects a consumable that appears twice in the same template', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Repeated consumable process',
+            steps: [
+              { title: 'Prepare', order: 1 },
+              { title: 'Administer', order: 2 },
+            ],
+            consumables: [
+              {
+                consumableId: 'consumable-1',
+                quantity: 1,
+                order: 1,
+                stepOrder: 1,
+              },
+              {
+                consumableId: 'consumable-1',
+                quantity: 1,
+                order: 2,
+                stepOrder: 2,
+              },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prismaMocks.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects duplicate consumable order numbers', async () => {
+      await expect(
+        service.create(
+          {
+            name: 'Duplicate consumable order process',
+            steps: [{ title: 'Prepare', order: 1 }],
+            consumables: [
+              {
+                consumableId: 'consumable-1',
+                quantity: 1,
+                order: 1,
+                stepOrder: 1,
+              },
+              {
+                consumableId: 'consumable-2',
+                quantity: 1,
+                order: 1,
+                stepOrder: 1,
+              },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(prismaMocks.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing or inactive consumable', async () => {
+      prismaMocks.consumable.findUnique.mockResolvedValue({
+        id: 'consumable-1',
+        isActive: false,
+      });
+
+      await expect(
+        service.create(
+          {
+            name: 'Inactive consumable process',
+            steps: [{ title: 'Prepare', order: 1 }],
+            consumables: [
+              {
+                consumableId: 'consumable-1',
+                quantity: 1,
+                order: 1,
+                stepOrder: 1,
+              },
+            ],
+          },
+          admin,
+          audit
+        )
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(prismaMocks.processTemplate.create).not.toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('update', () => {
@@ -756,6 +846,17 @@ describe('ProcessTemplatesService', () => {
           newValues: { isActive: false },
         }),
       });
+    });
+
+    it('rejects a missing template', async () => {
+      prismaMocks.processTemplate.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.deactivate('missing', admin, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(prismaMocks.processTemplate.update).not.toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 });

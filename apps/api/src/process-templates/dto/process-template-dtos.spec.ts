@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { CreateProcessTemplateDto } from './create-process-template.dto';
 import { ProcessTemplateQueryDto } from './process-template-query.dto';
 import { UpdateProcessTemplateDto } from './update-process-template.dto';
 
@@ -95,5 +96,41 @@ describe('Process template DTOs', () => {
     );
 
     expect(errors.map((error) => error.property)).toContain('steps');
+  });
+
+  it('accepts a create payload with a medication link and ordered consumables', async () => {
+    const dto = plainToInstance(CreateProcessTemplateDto, {
+      name: 'Consumable process',
+      description: 'Gather supplies before infusion',
+      medicationId: 'med-1',
+      steps: [{ title: 'Prepare consumables', order: 1 }],
+      consumables: [
+        {
+          consumableId: 'consumable-1',
+          quantity: 2,
+          order: 1,
+          stepOrder: 1,
+        },
+      ],
+    });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
+  });
+
+  it('accepts ordered consumables on an update payload', async () => {
+    const dto = plainToInstance(UpdateProcessTemplateDto, {
+      name: 'Consumable process',
+      steps: [{ title: 'Prepare consumables', order: 1 }],
+      consumables: [
+        {
+          consumableId: 'consumable-1',
+          quantity: 1,
+          order: 1,
+          stepOrder: 1,
+        },
+      ],
+    });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
   });
 });

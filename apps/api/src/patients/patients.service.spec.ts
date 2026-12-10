@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { PatientStatus } from '@prisma/client';
+import { PatientStatus, Prisma } from '@prisma/client';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthenticatedUser } from '../auth/types';
 import { AuditContext } from '../common/audit/audit-context';
@@ -154,6 +154,65 @@ describe('PatientsService', () => {
         },
       });
     });
+
+    it('retries a colliding reference before creating the patient', async () => {
+      const collision = new Prisma.PrismaClientKnownRequestError(
+        'Unique constraint failed on the fields: (`reference`)',
+        { code: 'P2002', clientVersion: '5.22.0' }
+      );
+      prismaMocks.patient.create
+        .mockRejectedValueOnce(collision)
+        .mockImplementationOnce(({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve({ id: 'patient-1', ...data })
+        );
+
+      await expect(
+        service.create(
+          { preferredName: 'Justin', surnameInitial: 'B' },
+          clinician,
+          audit
+        )
+      ).resolves.toMatchObject({ id: 'patient-1', displayLabel: 'JustinB' });
+
+      expect(prismaMocks.patient.create).toHaveBeenCalledTimes(2);
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('rethrows a non-collision write error without retrying', async () => {
+      const failure = new Error('database unavailable');
+      prismaMocks.patient.create.mockRejectedValue(failure);
+
+      await expect(
+        service.create(
+          { preferredName: 'Justin', surnameInitial: 'B' },
+          clinician,
+          audit
+        )
+      ).rejects.toBe(failure);
+
+      expect(prismaMocks.patient.create).toHaveBeenCalledTimes(1);
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('gives up after five colliding references', async () => {
+      prismaMocks.patient.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: '5.22.0',
+        })
+      );
+
+      await expect(
+        service.create(
+          { preferredName: 'Justin', surnameInitial: 'B' },
+          clinician,
+          audit
+        )
+      ).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+
+      expect(prismaMocks.patient.create).toHaveBeenCalledTimes(5);
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('setStatus', () => {
@@ -184,6 +243,43 @@ describe('PatientsService', () => {
           newValues: { status: PatientStatus.ARCHIVED },
         }),
       });
+    });
+
+    it('unarchives a patient and audits the restored status', async () => {
+      prismaMocks.patient.findUnique.mockResolvedValue({
+        id: 'patient-1',
+        status: PatientStatus.ARCHIVED,
+      });
+      prismaMocks.patient.update.mockResolvedValue({
+        id: 'patient-1',
+        status: PatientStatus.ACTIVE,
+      });
+
+      await expect(
+        service.setStatus('patient-1', PatientStatus.ACTIVE, clinician, audit)
+      ).resolves.toEqual({
+        id: 'patient-1',
+        status: PatientStatus.ACTIVE,
+      });
+
+      expect(prismaMocks.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'UNARCHIVE_PATIENT',
+          oldValues: { status: PatientStatus.ARCHIVED },
+          newValues: { status: PatientStatus.ACTIVE },
+        }),
+      });
+    });
+
+    it('throws when the patient to update does not exist', async () => {
+      prismaMocks.patient.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.setStatus('missing', PatientStatus.ARCHIVED, clinician, audit)
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(prismaMocks.patient.update).not.toHaveBeenCalled();
+      expect(prismaMocks.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 });

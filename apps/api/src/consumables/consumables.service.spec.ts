@@ -289,12 +289,58 @@ describe('ConsumablesService', () => {
     expect(prismaMocks.consumable.update).not.toHaveBeenCalled();
   });
 
+  it('returns a consumable by ID', async () => {
+    const consumable = {
+      id: 'consumable-1',
+      name: 'Alcohol swab',
+      stockCount: 100,
+      isActive: true,
+    };
+    prismaMocks.consumable.findUnique.mockResolvedValue(consumable);
+
+    await expect(service.findById('consumable-1')).resolves.toEqual(consumable);
+  });
+
   it('throws when a consumable is missing', async () => {
     prismaMocks.consumable.findUnique.mockResolvedValue(null);
 
     await expect(service.findById('missing')).rejects.toBeInstanceOf(
       NotFoundException
     );
+  });
+
+  it('refuses to update a missing consumable', async () => {
+    prismaMocks.consumable.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.update('missing', { stockCount: 1 }, admin, audit)
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prismaMocks.consumable.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to rename a consumable to an existing name', async () => {
+    prismaMocks.consumable.findUnique
+      .mockResolvedValueOnce({
+        id: 'consumable-1',
+        name: 'Alcohol swab',
+        stockCount: 100,
+        isActive: true,
+      })
+      .mockResolvedValueOnce({ id: 'consumable-2' });
+
+    await expect(
+      service.update('consumable-1', { name: 'Alcohol wipe' }, admin, audit)
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(prismaMocks.consumable.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to deactivate a missing consumable', async () => {
+    prismaMocks.consumable.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.deactivate('missing', admin, audit)
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prismaMocks.consumable.update).not.toHaveBeenCalled();
   });
 
   it('refuses to adjust stock for a missing consumable', async () => {
