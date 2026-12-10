@@ -17,13 +17,10 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
+import { requireSession } from '../../../lib/session';
 import {
   Consumable,
   MedicationOption,
@@ -91,26 +88,14 @@ export default function NewProcessTemplatePage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load options'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load options'));
     } finally {
       setLoading(false);
     }
   }, [push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    if (!getUser()) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
-
+    if (!requireSession(push)) return;
     fetchOptions();
   }, [push, fetchOptions]);
 
@@ -314,9 +299,7 @@ export default function NewProcessTemplatePage() {
         return;
       }
       setSubmitError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to create process template'
+        getErrorMessage(error, 'Unable to create process template')
       );
     } finally {
       setSubmitting(false);

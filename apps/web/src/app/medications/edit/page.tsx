@@ -25,13 +25,10 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
+import { requireSession } from '../../../lib/session';
 
 interface MedicationVariant {
   id: string;
@@ -135,25 +132,15 @@ function EditMedication() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load medication'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load medication'));
     } finally {
       setLoading(false);
     }
   }, [medicationId, push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-    const userData = getUser();
-    if (!userData) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
+    const userData = requireSession(push);
+    if (!userData) return;
     setIsAdmin(userData.role === 'ADMIN');
     if (!medicationId) {
       setLoadError('No medication selected.');
@@ -189,9 +176,7 @@ function EditMedication() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : 'Unable to update medication'
-      );
+      setSubmitError(getErrorMessage(error, 'Unable to update medication'));
       setSubmitting(false);
     }
   };
@@ -222,9 +207,7 @@ function EditMedication() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setVariantError(
-        error instanceof Error ? error.message : 'Unable to add variant'
-      );
+      setVariantError(getErrorMessage(error, 'Unable to add variant'));
     }
   };
 
@@ -267,9 +250,7 @@ function EditMedication() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setVariantError(
-        error instanceof Error ? error.message : 'Unable to update variant'
-      );
+      setVariantError(getErrorMessage(error, 'Unable to update variant'));
     } finally {
       setSavingVariant(false);
     }
@@ -293,7 +274,7 @@ function EditMedication() {
         return;
       }
       setVariantError(
-        error instanceof Error ? error.message : 'Unable to deactivate variant'
+        getErrorMessage(error, 'Unable to deactivate variant')
       );
     }
   };
@@ -348,9 +329,7 @@ function EditMedication() {
         return;
       }
       setStockError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to record stock delivery'
+        getErrorMessage(error, 'Unable to record stock delivery')
       );
     }
   };
@@ -372,9 +351,7 @@ function EditMedication() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setStockError(
-        error instanceof Error ? error.message : 'Unable to update stock vial'
-      );
+      setStockError(getErrorMessage(error, 'Unable to update stock vial'));
     }
   };
 

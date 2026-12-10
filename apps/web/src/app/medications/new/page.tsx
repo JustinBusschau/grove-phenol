@@ -15,13 +15,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
+import { requireSession } from '../../../lib/session';
 
 export default function NewMedicationPage() {
   const [name, setName] = useState('');
@@ -34,15 +31,7 @@ export default function NewMedicationPage() {
   const { push } = useRouter();
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-    const userData = getUser();
-    if (!userData) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-    }
+    requireSession(push);
   }, [push]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -72,9 +61,7 @@ export default function NewMedicationPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : 'Unable to create medication'
-      );
+      setSubmitError(getErrorMessage(error, 'Unable to create medication'));
       setSubmitting(false);
     }
   };

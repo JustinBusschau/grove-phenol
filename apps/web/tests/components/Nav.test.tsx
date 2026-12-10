@@ -63,6 +63,29 @@ describe('Nav', () => {
     expect(nav?.lastElementChild).toHaveTextContent(/logout/i);
   });
 
+  it('closes the menu after following the login link', async () => {
+    render(<Nav />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /open menu/i }));
+    fireEvent.click(await screen.findByRole('link', { name: /login/i }));
+
+    expect(
+      screen.queryByRole('link', { name: /login/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('closes the menu after following a workspace link', async () => {
+    localStorage.setItem('phenol_token', 'token');
+    render(<Nav />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /open menu/i }));
+    fireEvent.click(await screen.findByRole('link', { name: /dashboard/i }));
+
+    expect(
+      screen.queryByRole('link', { name: /dashboard/i })
+    ).not.toBeInTheDocument();
+  });
+
   it('clears auth state on logout', async () => {
     localStorage.setItem('phenol_token', 'token');
     localStorage.setItem('phenol_user', JSON.stringify({ id: 'user-1' }));

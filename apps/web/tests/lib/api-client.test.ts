@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { apiRequest } from '../../src/lib/api-client'
+import { ApiError, apiRequest } from '../../src/lib/api-client'
 import { API_BASE_URL } from '../../src/lib/auth'
 
 jest.mock('axios')
@@ -97,5 +97,11 @@ describe('apiRequest', () => {
       message: 'Your session has expired. Please log in again.',
     })
     expect(mockedAxios.request).not.toHaveBeenCalled()
+  })
+
+  it('re-exports ApiError', () => {
+    const error = new ApiError('nope', 500)
+    expect(error).toBeInstanceOf(Error)
+    expect(error.status).toBe(500)
   })
 })

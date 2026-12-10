@@ -10,13 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../lib/auth';
+import { getErrorMessage } from '../../lib/api-error';
 import { ApiError, apiRequest } from '../../lib/api-client';
+import { requireSession } from '../../lib/session';
 
 type TrackingMode = 'DISCRETE' | 'CONTINUOUS';
 
@@ -135,25 +132,14 @@ export default function InventoryPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load inventory'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load inventory'));
     } finally {
       setLoading(false);
     }
   }, [push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-    const userData = getUser();
-    if (!userData) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
+    if (!requireSession(push)) return;
     void fetchInventory();
   }, [push, fetchInventory]);
 
@@ -210,9 +196,7 @@ export default function InventoryPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setActionError(
-        error instanceof Error ? error.message : 'Unable to correct stock'
-      );
+      setActionError(getErrorMessage(error, 'Unable to correct stock'));
     } finally {
       setSavingKey(null);
     }
@@ -291,9 +275,7 @@ export default function InventoryPage() {
         return;
       }
       setActionError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to correct vial stock'
+        getErrorMessage(error, 'Unable to correct vial stock')
       );
       // A partial update may have succeeded, so show the saved state.
       await fetchInventory();

@@ -14,13 +14,10 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../lib/auth'
+import { SESSION_EXPIRED_PATH } from '../../lib/auth'
+import { getErrorMessage } from '../../lib/api-error'
 import { ApiError, apiRequest } from '../../lib/api-client'
+import { requireSession } from '../../lib/session'
 
 interface Medication {
   id: string
@@ -53,26 +50,15 @@ export default function DashboardPage() {
         push(SESSION_EXPIRED_PATH)
         return
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load medications'
-      )
+      setLoadError(getErrorMessage(error, 'Unable to load medications'))
     } finally {
       setLoading(false)
     }
   }, [push])
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login')
-      return
-    }
-
-    const userData = getUser()
-    if (!userData) {
-      logout()
-      push(SESSION_EXPIRED_PATH)
-      return
-    }
+    const userData = requireSession(push)
+    if (!userData) return
 
     setUser(userData)
     fetchMedications()

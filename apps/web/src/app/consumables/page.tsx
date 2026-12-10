@@ -12,14 +12,11 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../lib/auth';
+import { getErrorMessage } from '../../lib/api-error';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { Consumable } from '../../lib/checklists';
+import { requireSession } from '../../lib/session';
 
 export default function ConsumablesPage() {
   const [consumables, setConsumables] = useState<Consumable[]>([]);
@@ -56,25 +53,15 @@ export default function ConsumablesPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load consumables'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load consumables'));
     } finally {
       setLoading(false);
     }
   }, [push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-    const userData = getUser();
-    if (!userData) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
+    const userData = requireSession(push);
+    if (!userData) return;
     setIsAdmin(userData.role === 'ADMIN');
     fetchConsumables();
   }, [push, fetchConsumables]);
@@ -110,9 +97,7 @@ export default function ConsumablesPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setActionError(
-        error instanceof Error ? error.message : 'Unable to update stock'
-      );
+      setActionError(getErrorMessage(error, 'Unable to update stock'));
     } finally {
       setSavingId(null);
     }
@@ -132,9 +117,7 @@ export default function ConsumablesPage() {
         return;
       }
       setActionError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to deactivate consumable'
+        getErrorMessage(error, 'Unable to deactivate consumable')
       );
     }
   };

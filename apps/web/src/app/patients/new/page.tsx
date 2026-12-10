@@ -14,13 +14,10 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
+import { requireSession } from '../../../lib/session';
 import {
   buildDisplayLabelPreview,
   Patient,
@@ -69,24 +66,14 @@ export default function NewPatientPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : 'Unable to create patient'
-      );
+      setSubmitError(getErrorMessage(error, 'Unable to create patient'));
     } finally {
       setSubmitting(false);
     }
   };
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    if (!getUser()) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-    }
+    requireSession(push);
   }, [push]);
 
   return (

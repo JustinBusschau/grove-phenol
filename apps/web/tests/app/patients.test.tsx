@@ -120,6 +120,22 @@ describe('patient pages', () => {
       ).toHaveAttribute('href', '/patients/new');
     });
 
+    it('reports when a search matches no active patient', async () => {
+      render(<PatientsPage />);
+      await screen.findByText('JustinB');
+
+      fireEvent.change(screen.getByLabelText(/search patients/i), {
+        target: { value: 'nobody' },
+      });
+
+      expect(
+        screen.getByText(/no active patients match that search/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: /create a patient/i })
+      ).toBeInTheDocument();
+    });
+
     it('preserves auth and generic error behaviour', async () => {
       mockedApiRequest.mockRejectedValueOnce(new MockApiError('Denied', 403));
       const { unmount } = render(<PatientsPage />);
@@ -231,6 +247,38 @@ describe('patient pages', () => {
 
       expect(await screen.findByText('Denied')).toBeInTheDocument();
       expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it('redirects on a 401 and falls back for non-Error create failures', async () => {
+      mockedApiRequest.mockRejectedValueOnce(new MockApiError('expired', 401));
+      const { unmount } = render(<NewPatientPage />);
+      fireEvent.change(screen.getByLabelText(/preferred name/i), {
+        target: { value: 'Justin' },
+      });
+      fireEvent.change(screen.getByLabelText(/surname initial/i), {
+        target: { value: 'B' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /create patient/i }));
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockRejectedValueOnce('offline');
+      render(<NewPatientPage />);
+      fireEvent.change(screen.getByLabelText(/preferred name/i), {
+        target: { value: 'Justin' },
+      });
+      fireEvent.change(screen.getByLabelText(/surname initial/i), {
+        target: { value: 'B' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /create patient/i }));
+
+      expect(
+        await screen.findByText('Unable to create patient')
+      ).toBeInTheDocument();
     });
   });
 });

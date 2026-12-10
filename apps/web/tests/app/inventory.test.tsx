@@ -6,7 +6,7 @@ import {
   within,
 } from '@testing-library/react';
 import InventoryPage from '../../src/app/inventory/page';
-import { getUser, isAuthenticated } from '../../src/lib/auth';
+import { getUser, isAuthenticated, logout } from '../../src/lib/auth';
 import { apiRequest } from '../../src/lib/api-client';
 
 jest.mock('next/navigation', () => {
@@ -39,7 +39,13 @@ jest.mock('../../src/lib/api-client', () => {
 
 const mockedGetUser = getUser as jest.Mock;
 const mockedIsAuthenticated = isAuthenticated as jest.Mock;
+const mockedLogout = logout as jest.Mock;
 const mockedApiRequest = apiRequest as jest.Mock;
+const MockApiError = (
+  jest.requireMock('../../src/lib/api-client') as {
+    ApiError: new (message: string, status?: number) => Error;
+  }
+).ApiError;
 const mockPush = (
   jest.requireMock('next/navigation') as { __mockPush: jest.Mock }
 ).__mockPush;
@@ -384,5 +390,333 @@ describe('inventory page', () => {
       await screen.findByText('Inventory unavailable')
     ).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('redirects when the inventory load expires', async () => {
+    mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+
+    render(<InventoryPage />);
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+    );
+  });
+
+  it('validates a corrected consumable stock count', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Alcohol swab');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /correct stock for alcohol swab/i })
+    );
+    fireEvent.change(screen.getByLabelText(/stock count for alcohol swab/i), {
+      target: { value: '-1' },
+    });
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting alcohol swab/i),
+      { target: { value: 'Physical count' } }
+    );
+    fireEvent.submit(
+      screen
+        .getByLabelText(/stock count for alcohol swab/i)
+        .closest('form') as HTMLFormElement
+    );
+
+    expect(
+      await screen.findByText(/stock must be a whole number of 0 or more/i)
+    ).toBeInTheDocument();
+    expect(mockedApiRequest).not.toHaveBeenCalledWith(
+      '/consumables/consumable-1/stock',
+      expect.anything()
+    );
+  });
+
+  it('handles consumable correction 401s and generic errors', async () => {
+    mockedApiRequest.mockImplementation(
+      async (path: string, options?: { method?: string }) => {
+        if (path === '/inventory' && !options?.method) return inventory;
+        if (path.startsWith('/consumables/') && options?.method === 'PUT') {
+          throw new MockApiError('expired', 401);
+        }
+        return {};
+      }
+    );
+    const first = render(<InventoryPage />);
+    await screen.findByText('Alcohol swab');
+    fireEvent.click(
+      screen.getByRole('button', { name: /correct stock for alcohol swab/i })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting alcohol swab/i),
+      { target: { value: 'Physical count' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+    );
+    first.unmount();
+
+    jest.clearAllMocks();
+    mockedApiRequest.mockImplementation(
+      async (path: string, options?: { method?: string }) => {
+        if (path === '/inventory' && !options?.method) return inventory;
+        if (path.startsWith('/consumables/') && options?.method === 'PUT') {
+          throw 'offline';
+        }
+        return {};
+      }
+    );
+    render(<InventoryPage />);
+    await screen.findByText('Alcohol swab');
+    fireEvent.click(
+      screen.getByRole('button', { name: /correct stock for alcohol swab/i })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting alcohol swab/i),
+      { target: { value: 'Physical count' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+    expect(
+      await screen.findByText('Unable to correct stock')
+    ).toBeInTheDocument();
+  });
+
+  it('requires a reason before correcting a vial lot', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/stock count for immunoglobulin lot ph-123q/i),
+      { target: { value: '1' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+
+    expect(
+      await screen.findByText(/a reason is required to correct stock/i)
+    ).toBeInTheDocument();
+  });
+
+  it('rejects a vial lot count outside the available range', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/stock count for immunoglobulin lot ph-123q/i),
+      { target: { value: '5' } }
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting immunoglobulin lot ph-123q/i),
+      { target: { value: 'Recount' } }
+    );
+    fireEvent.submit(
+      screen
+        .getByLabelText(/stock count for immunoglobulin lot ph-123q/i)
+        .closest('form') as HTMLFormElement
+    );
+
+    expect(
+      await screen.findByText(
+        /stock must be a whole number between 0 and 2/i
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('reports when a vial lot count already matches', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting immunoglobulin lot ph-123q/i),
+      { target: { value: 'Recount' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+
+    expect(
+      await screen.findByText(
+        /stock for immunoglobulin lot ph-123q already matches/i
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('handles vial correction 401s and generic errors', async () => {
+    mockedApiRequest.mockImplementation(
+      async (path: string, options?: { method?: string }) => {
+        if (path === '/inventory' && !options?.method) return inventory;
+        if (path.startsWith('/medications/') && options?.method === 'PUT') {
+          throw new MockApiError('expired', 401);
+        }
+        return {};
+      }
+    );
+    const first = render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/stock count for immunoglobulin lot ph-123q/i),
+      { target: { value: '1' } }
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting immunoglobulin lot ph-123q/i),
+      { target: { value: 'One vial damaged' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+    );
+    first.unmount();
+
+    jest.clearAllMocks();
+    mockedApiRequest.mockImplementation(
+      async (path: string, options?: { method?: string }) => {
+        if (path === '/inventory' && !options?.method) return inventory;
+        if (path.startsWith('/medications/') && options?.method === 'PUT') {
+          throw 'offline';
+        }
+        return {};
+      }
+    );
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+    fireEvent.change(
+      screen.getByLabelText(/stock count for immunoglobulin lot ph-123q/i),
+      { target: { value: '1' } }
+    );
+    fireEvent.change(
+      screen.getByLabelText(/reason for correcting immunoglobulin lot ph-123q/i),
+      { target: { value: 'One vial damaged' } }
+    );
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+    expect(
+      await screen.findByText('Unable to correct vial stock')
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockedApiRequest).toHaveBeenCalledWith('/inventory')
+    );
+  });
+
+  it('redirects unauthenticated visitors and clears inconsistent auth state', () => {
+    mockedIsAuthenticated.mockReturnValue(false);
+    const first = render(<InventoryPage />);
+    expect(mockPush).toHaveBeenCalledWith('/login');
+    first.unmount();
+
+    jest.clearAllMocks();
+    mockedIsAuthenticated.mockReturnValue(true);
+    mockedGetUser.mockReturnValue(null);
+    render(<InventoryPage />);
+    expect(mockedLogout).toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith('/login?expired=1');
+  });
+
+  it('closes the editor when the pencil is pressed again', async () => {
+    render(<InventoryPage />);
+    await screen.findByText('Alcohol swab');
+
+    const pencil = screen.getByRole('button', {
+      name: /correct stock for alcohol swab/i,
+    });
+    fireEvent.click(pencil);
+    expect(
+      screen.getByLabelText(/stock count for alcohol swab/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(pencil);
+    expect(
+      screen.queryByLabelText(/stock count for alcohol swab/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it('falls back for vials without variant details and shows empty stock', async () => {
+    const customInventory = {
+      consumables: [],
+      medications: [
+        {
+          id: 'medication-2',
+          name: 'Mystery drug',
+          description: null,
+          concentration: '1',
+          unit: 'vial',
+          variants: [],
+          availableVialCount: 0,
+          vials: [],
+        },
+        {
+          id: 'medication-3',
+          name: 'Fallback drug',
+          description: null,
+          concentration: '1',
+          unit: 'vial',
+          variants: [],
+          availableVialCount: 2,
+          vials: [
+            {
+              id: 'vial-x',
+              variantId: 'var-x',
+              lotNumber: 'LOT-X',
+              expiry: '01/2028',
+              expiresAt: '2028-01-01T00:00:00.000Z',
+              isAvailable: true,
+              deliveryId: 'delivery-x',
+              receivedAt: '2026-01-01T00:00:00.000Z',
+              supplierReference: null,
+            },
+            {
+              id: 'vial-y',
+              variantId: 'var-y',
+              lotNumber: 'LOT-Y',
+              expiry: '01/2028',
+              expiresAt: '2028-01-01T00:00:00.000Z',
+              isAvailable: true,
+              deliveryId: 'delivery-x',
+              receivedAt: '2026-01-01T00:00:00.000Z',
+              supplierReference: null,
+            },
+          ],
+        },
+      ],
+    };
+    mockedApiRequest.mockImplementation(
+      async (path: string, options?: { method?: string }) => {
+        if (path === '/inventory' && !options?.method) return customInventory;
+        return {};
+      }
+    );
+
+    render(<InventoryPage />);
+
+    expect(await screen.findByText('No stock recorded.')).toBeInTheDocument();
+    expect(screen.getAllByText('Stock vial (unknown size)')).toHaveLength(2);
+    const lotX = screen.getByText(/Lot LOT-X, expiry 01\/2028/i).closest('li');
+    const lotY = screen.getByText(/Lot LOT-Y, expiry 01\/2028/i).closest('li');
+    expect(lotX).not.toBeNull();
+    expect(lotY).not.toBeNull();
+    expect(
+      (lotX as HTMLElement).compareDocumentPosition(lotY as HTMLElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 });

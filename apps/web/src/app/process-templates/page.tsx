@@ -14,14 +14,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../lib/auth';
+import { getErrorMessage } from '../../lib/api-error';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { ProcessTemplate } from '../../lib/checklists';
+import { requireSession } from '../../lib/session';
 
 type TemplateStatus = 'ACTIVE' | 'ARCHIVED';
 
@@ -49,9 +46,7 @@ export default function ProcessTemplatesPage() {
         return;
       }
       setLoadError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to load process templates'
+        getErrorMessage(error, 'Unable to load process templates')
       );
     } finally {
       setLoading(false);
@@ -59,18 +54,8 @@ export default function ProcessTemplatesPage() {
   }, [push, status]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    const user = getUser();
-    if (!user) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
-
+    const user = requireSession(push);
+    if (!user) return;
     setIsAdmin(user.role === 'ADMIN');
     fetchTemplates();
   }, [fetchTemplates, push]);
@@ -89,9 +74,7 @@ export default function ProcessTemplatesPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setActionError(
-        error instanceof Error ? error.message : 'Unable to archive template'
-      );
+      setActionError(getErrorMessage(error, 'Unable to archive template'));
     }
   };
 

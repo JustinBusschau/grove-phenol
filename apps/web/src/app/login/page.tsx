@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getErrorMessage } from '../../lib/api-error'
 import { login, saveAuthData } from '../../lib/auth'
 
 export default function LoginPage() {
@@ -35,7 +36,7 @@ export default function LoginPage() {
       saveAuthData(result.access_token, result.user)
       router.push('/dashboard')
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Login failed')
+      setError(getErrorMessage(error, 'Login failed'))
     } finally {
       setIsLoading(false)
     }

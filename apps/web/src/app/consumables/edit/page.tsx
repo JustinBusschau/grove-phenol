@@ -23,14 +23,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
 import { Consumable } from '../../../lib/checklists';
+import { requireSession } from '../../../lib/session';
 
 function EditConsumable() {
   const searchParams = useSearchParams();
@@ -66,25 +63,15 @@ function EditConsumable() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load consumable'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load consumable'));
     } finally {
       setLoading(false);
     }
   }, [consumableId, push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-    const userData = getUser();
-    if (!userData) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
+    const userData = requireSession(push);
+    if (!userData) return;
     if (userData.role !== 'ADMIN') {
       setLoadError('Only administrators can edit consumables.');
       setLoading(false);
@@ -132,9 +119,7 @@ function EditConsumable() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : 'Unable to update consumable'
-      );
+      setSubmitError(getErrorMessage(error, 'Unable to update consumable'));
       setSubmitting(false);
     }
   };

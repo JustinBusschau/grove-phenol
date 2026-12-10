@@ -23,13 +23,10 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
+import { requireSession } from '../../../lib/session';
 import {
   Consumable,
   MedicationOption,
@@ -173,9 +170,7 @@ function EditProcessTemplate() {
         return;
       }
       setLoadError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to load process template'
+        getErrorMessage(error, 'Unable to load process template')
       );
     } finally {
       setLoading(false);
@@ -183,17 +178,8 @@ function EditProcessTemplate() {
   }, [push, templateId]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    const user = getUser();
-    if (!user) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
+    const user = requireSession(push);
+    if (!user) return;
     if (user.role !== 'ADMIN') {
       setLoadError('Only administrators can edit process templates.');
       setLoading(false);
@@ -436,9 +422,7 @@ function EditProcessTemplate() {
         return;
       }
       setSubmitError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to update process template'
+        getErrorMessage(error, 'Unable to update process template')
       );
     } finally {
       setSubmitting(false);

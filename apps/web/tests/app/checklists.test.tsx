@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import ChecklistsPage from '../../src/app/checklists/page';
 import NewChecklistPage from '../../src/app/checklists/new/page';
 import ChecklistDetailPage from '../../src/app/checklists/detail/page';
@@ -272,8 +278,40 @@ describe('checklist pages', () => {
       expect(mockPush).toHaveBeenCalledWith('/login?expired=1');
     });
 
-    it('filters patients by display label or reference and never asks for a raw reference', async () => {
+    it('redirects on a 401 while loading options or creating a run', async () => {
+      mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+      const { unmount } = render(<NewChecklistPage />);
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/patients?status=ACTIVE') return [patient];
+          if (path === '/process-templates') return [template];
+          if (path === '/checklists' && options?.method === 'POST') {
+            throw new MockApiError('expired', 401);
+          }
+          return {};
+        }
+      );
       render(<NewChecklistPage />);
+      await screen.findByText(/justinb \(pt-abc123\)/i);
+      fireEvent.click(screen.getByLabelText(/justinb \(pt-abc123\)/i));
+      fireEvent.change(screen.getByLabelText(/process template/i), {
+        target: { value: 'template-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create checklist/i })
+      );
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+    });
+
+    it('filters patients by display label or reference and never asks for a raw reference', async () => {      render(<NewChecklistPage />);
       await screen.findByText(/justinb \(pt-abc123\)/i);
 
       expect(screen.queryByLabelText(/patient reference/i)).toBeNull();
@@ -803,6 +841,782 @@ describe('checklist pages', () => {
           screen.getByRole('button', { name: /complete checklist/i })
         ).toBeEnabled()
       );
+    });
+
+    const discreteRunConsumable = {
+      id: 'run-consumable-1',
+      consumableId: 'consumable-1',
+      name: 'Alcohol swab',
+      plannedQuantity: 3,
+      extraQuantity: 0,
+      order: 1,
+      stepOrder: 1,
+      trackingMode: 'DISCRETE',
+      enoughForAnotherTreatment: null,
+      unitConsumed: false,
+    };
+
+    const continuousRunConsumable = {
+      id: 'run-consumable-2',
+      consumableId: 'consumable-2',
+      name: 'Infusion tape',
+      plannedQuantity: 1,
+      extraQuantity: 0,
+      order: 2,
+      stepOrder: 1,
+      trackingMode: 'CONTINUOUS',
+      enoughForAnotherTreatment: null,
+      consumable: {
+        id: 'consumable-2',
+        stockCount: 2,
+        isInUse: false,
+        trackingMode: 'CONTINUOUS',
+        isActive: true,
+      },
+    };
+
+    it('renders every consumable group with continuous supply context', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              clinician: { firstName: '', lastName: '' },
+              template: { ...template, medication: null },
+              extraConsumablesChecked: true,
+              extraConsumablesReason: 'Two extra swabs used',
+              steps: [
+                {
+                  id: 'step-1',
+                  title: 'Prepare tray',
+                  order: 1,
+                  isCompleted: true,
+                  fields: [],
+                },
+                {
+                  id: 'step-2',
+                  title: 'Give infusion',
+                  order: 2,
+                  isCompleted: false,
+                },
+              ],
+              consumables: [
+                { ...discreteRunConsumable },
+                {
+                  ...continuousRunConsumable,
+                  enoughForAnotherTreatment: true,
+                  consumable: {
+                    id: 'consumable-2',
+                    stockCount: 1,
+                    isInUse: true,
+                    trackingMode: 'CONTINUOUS',
+                    isActive: true,
+                  },
+                },
+                {
+                  ...continuousRunConsumable,
+                  id: 'run-consumable-3',
+                  consumableId: 'consumable-3',
+                  name: 'Emollient cream',
+                  order: 3,
+                  stepOrder: null,
+                  enoughForAnotherTreatment: false,
+                  unitConsumed: true,
+                  consumable: {
+                    id: 'consumable-3',
+                    stockCount: 2,
+                    isInUse: false,
+                    trackingMode: 'CONTINUOUS',
+                    isActive: true,
+                  },
+                },
+                {
+                  ...continuousRunConsumable,
+                  id: 'run-consumable-5',
+                  consumableId: 'consumable-5',
+                  name: 'Barrier cream',
+                  order: 5,
+                  stepOrder: 1,
+                  enoughForAnotherTreatment: false,
+                  unitConsumed: false,
+                  consumable: {
+                    id: 'consumable-5',
+                    stockCount: 1,
+                    isInUse: false,
+                    trackingMode: 'CONTINUOUS',
+                    isActive: true,
+                  },
+                },
+                {
+                  ...continuousRunConsumable,
+                  id: 'run-consumable-4',
+                  consumableId: 'consumable-4',
+                  name: 'Sterile gloves',
+                  order: 4,
+                  stepOrder: 9,
+                  enoughForAnotherTreatment: null,
+                  consumable: undefined,
+                },
+              ],
+              auditEvents: [
+                {
+                  id: 'audit-2',
+                  action: 'UPDATE_CHECKLIST',
+                  resourceType: 'ChecklistRun',
+                  resourceId: 'checklist-1',
+                  createdAt: '2026-11-30T10:00:00.000Z',
+                },
+              ],
+            };
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      expect(await screen.findByText('Prepare tray')).toBeInTheDocument();
+      expect(screen.getAllByText('Unknown').length).toBeGreaterThan(0);
+      expect(screen.getByText('Step 1: Prepare tray')).toBeInTheDocument();
+      expect(
+        screen.getByText('Consumables for a step no longer on this run')
+      ).toBeInTheDocument();
+      expect(screen.getByText('Not linked to a step')).toBeInTheDocument();
+      expect(screen.getByText(/Infusion tape \(continuous supply\)/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/You have 1 unit on hand, with 1 currently in use/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Enough for another treatment: Yes/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /Enough for another treatment: No \(in-use unit marked depleted\)/i
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByText(/Enough for another treatment: No/i).length
+      ).toBeGreaterThan(1);
+      expect(
+        screen.getByText('Extra consumables recorded: Two extra swabs used')
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/medication administration/i)
+      ).not.toBeInTheDocument();
+    });
+
+    it('summarises recorded consumables checks without a reason', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              extraConsumablesChecked: true,
+              extraConsumablesReason: null,
+              consumables: [{ ...discreteRunConsumable }],
+            };
+          }
+          return {};
+        }
+      );
+
+      const first = render(<ChecklistDetailPage />);
+      expect(
+        await screen.findByText('No extra discrete consumables were used.')
+      ).toBeInTheDocument();
+      first.unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              extraConsumablesChecked: true,
+              extraConsumablesReason: null,
+              consumables: [{ ...continuousRunConsumable }],
+            };
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+      expect(
+        await screen.findByText(
+          'End-of-treatment consumables check recorded.'
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('renders a run without steps', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [],
+              consumables: [],
+            };
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      expect(
+        await screen.findByText(/no steps are available/i)
+      ).toBeInTheDocument();
+    });
+
+    it('groups stock vials by lot and expiry and records one vial per row', async () => {
+      const makeVial = (overrides: Record<string, unknown>) => ({
+        deliveryId: 'delivery-1',
+        expiresAt: '2027-01-01T00:00:00.000Z',
+        isAvailable: true,
+        delivery: { id: 'delivery-1', receivedAt: '2026-01-01' },
+        ...overrides,
+      });
+      const a1 = makeVial({
+        id: 'vial-a1',
+        variantId: 'var-1',
+        lotNumber: 'LOT-B',
+        expiry: '2027-06-30',
+        variant: { id: 'var-1', label: '5 mL vial', packSize: '5mL' },
+      });
+      const a2 = makeVial({
+        id: 'vial-a2',
+        variantId: 'var-1',
+        lotNumber: 'LOT-B',
+        expiry: '2027-06-30',
+        variant: { id: 'var-1', label: '5 mL vial', packSize: '5mL' },
+      });
+      const b1 = makeVial({
+        id: 'vial-b1',
+        variantId: 'var-2',
+        lotNumber: 'LOT-A',
+        expiry: '2027-01-31',
+        variant: { id: 'var-2', label: '10 mL vial', packSize: '10mL' },
+      });
+      const c1 = makeVial({
+        id: 'vial-c1',
+        variantId: 'var-3',
+        lotNumber: 'LOT-C',
+        expiry: '2026-12-31',
+      });
+      let administered = false;
+
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              vialSelections: [],
+            };
+          }
+          if (path === '/medications/med-1' && !options?.method) {
+            return {
+              id: 'med-1',
+              availableVials: administered ? [] : [a1, a2, b1, c1],
+            };
+          }
+          if (
+            path === '/checklists/checklist-1/administer' &&
+            options?.method === 'POST'
+          ) {
+            administered = true;
+            return {};
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      expect(
+        await screen.findByText(/Medication Administration/i)
+      ).toBeInTheDocument();
+      const select = await screen.findByLabelText('Medication 1');
+      expect(
+        screen.getByRole('option', {
+          name: /5 mL vial \(5mL\), lot LOT-B, expiry 2027-06-30 \(2 available\)/i,
+        })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('option', {
+          name: /Stock vial \(unknown size\), lot LOT-C, expiry 2026-12-31 \(1 available\)/i,
+        })
+      ).toBeInTheDocument();
+      const options = within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent ?? '');
+      expect(options[1]).toContain('LOT-C');
+      expect(options[2]).toContain('LOT-A');
+      expect(options[3]).toContain('LOT-B');
+
+      fireEvent.change(select, { target: { value: 'var-1:LOT-B' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add another medication/i })
+      );
+      fireEvent.change(screen.getByLabelText('Medication 2'), {
+        target: { value: 'var-1:LOT-B' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /record administration/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/administer',
+          {
+            method: 'POST',
+            body: { selections: [{ vialId: 'vial-a1' }, { vialId: 'vial-a2' }] },
+          }
+        )
+      );
+      expect(
+        await screen.findByText(/Medication administration recorded/i)
+      ).toBeInTheDocument();
+    });
+
+    it('validates medication selections before recording administration', async () => {
+      const available = [
+        {
+          id: 'vial-1',
+          variantId: 'var-1',
+          lotNumber: 'LOT-1',
+          expiry: '2027-01-01',
+          isAvailable: true,
+          variant: { id: 'var-1', label: '5 mL vial', packSize: '5mL' },
+        },
+      ];
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+            };
+          }
+          if (path === '/medications/med-1' && !options?.method) {
+            return { id: 'med-1', availableVials: available };
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      const form = (
+        await screen.findByLabelText('Medication 1')
+      ).closest('form') as HTMLFormElement;
+      fireEvent.submit(form);
+      expect(
+        await screen.findByText(
+          'Select at least one medication lot and pack size.'
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Medication 1'), {
+        target: { value: 'var-1:LOT-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add another medication/i })
+      );
+      fireEvent.change(screen.getByLabelText('Medication 2'), {
+        target: { value: 'var-1:LOT-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /record administration/i })
+      );
+      expect(
+        await screen.findByText(
+          /Only 1 vial\(s\) of 5 mL vial \(5mL\) lot LOT-1 are available/i
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getAllByRole('button', { name: /remove/i })[1]);
+      expect(
+        screen.queryByLabelText('Medication 2')
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows no vials when the medication fetch fails', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+            };
+          }
+          if (path === '/medications/med-1' && !options?.method) {
+            throw new Error('medication unavailable');
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      expect(
+        await screen.findByText(/No available vials are in stock/i)
+      ).toBeInTheDocument();
+    });
+
+    it('completes a step that declares no fields', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [
+                {
+                  id: 'step-1',
+                  title: 'No fields here',
+                  order: 1,
+                  isCompleted: false,
+                },
+              ],
+            };
+          }
+          if (
+            path === '/checklists/checklist-1/steps/step-1/complete' &&
+            options?.method === 'PUT'
+          ) {
+            return {};
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+
+      fireEvent.click(
+        await screen.findByRole('button', { name: /complete step/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/steps/step-1/complete',
+          { method: 'PUT', body: {} }
+        )
+      );
+    });
+
+    it('validates continuous and extra consumable checks before recording', async () => {
+      let extrasRecorded = false;
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              extraConsumablesChecked: extrasRecorded,
+              extraConsumablesReason: extrasRecorded
+                ? 'Extra supplies used'
+                : null,
+              consumables: [
+                {
+                  ...discreteRunConsumable,
+                  extraQuantity: extrasRecorded ? 2 : 0,
+                },
+                {
+                  ...continuousRunConsumable,
+                  enoughForAnotherTreatment: extrasRecorded ? true : null,
+                },
+              ],
+            };
+          }
+          if (
+            path === '/checklists/checklist-1/consumables/extra' &&
+            options?.method === 'PUT'
+          ) {
+            extrasRecorded = true;
+            return {};
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+      await screen.findByText('Alcohol swab');
+      const form = screen
+        .getByRole('button', { name: /record consumables check/i })
+        .closest('form') as HTMLFormElement;
+      const discreteGroup = within(
+        screen.getByRole('group', {
+          name: /were any additional consumables used/i,
+        })
+      );
+      const continuousGroup = within(
+        screen.getByRole('group', { name: /continuous supplies/i })
+      );
+
+      fireEvent.submit(form);
+      expect(
+        await screen.findByText(
+          'Record whether any extra consumables were used.'
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.click(discreteGroup.getByRole('radio', { name: /^yes$/i }));
+      fireEvent.submit(form);
+      expect(
+        await screen.findByText(
+          /Record whether there is enough Infusion tape for another treatment/i
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.click(continuousGroup.getByRole('radio', { name: /^yes$/i }));
+      fireEvent.submit(form);
+      expect(
+        await screen.findByText(
+          /Record at least one extra consumable quantity/i
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText(/extra alcohol swab used/i), {
+        target: { value: '1.5' },
+      });
+      fireEvent.submit(form);
+      expect(
+        await screen.findByText(
+          /Extra quantities must be whole numbers of 0 or more/i
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText(/extra alcohol swab used/i), {
+        target: { value: '2' },
+      });
+      fireEvent.submit(form);
+      expect(
+        await screen.findByText(
+          /A reason is required when extra consumables were used/i
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.change(
+        screen.getByLabelText(/reason for the extra consumables/i),
+        { target: { value: 'Extra supplies used' } }
+      );
+      fireEvent.click(continuousGroup.getByRole('radio', { name: /^no$/i }));
+      fireEvent.click(continuousGroup.getByRole('radio', { name: /^yes$/i }));
+      fireEvent.submit(form);
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/checklists/checklist-1/consumables/extra',
+          {
+            method: 'PUT',
+            body: {
+              usedExtras: true,
+              extraQuantities: [{ consumableId: 'consumable-1', quantity: 2 }],
+              reason: 'Extra supplies used',
+              continuousChecks: [
+                {
+                  consumableId: 'consumable-2',
+                  enoughForAnotherTreatment: true,
+                },
+              ],
+            },
+          }
+        )
+      );
+      expect(
+        await screen.findByText('Consumables check recorded.')
+      ).toBeInTheDocument();
+    });
+
+    it('handles consumables check 401s and generic errors', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              consumables: [{ ...discreteRunConsumable }],
+            };
+          }
+          if (
+            path === '/checklists/checklist-1/consumables/extra' &&
+            options?.method === 'PUT'
+          ) {
+            throw new MockApiError('expired', 401);
+          }
+          return {};
+        }
+      );
+
+      const first = render(<ChecklistDetailPage />);
+      await screen.findByText('Alcohol swab');
+      fireEvent.click(screen.getByRole('radio', { name: /^no$/i }));
+      fireEvent.click(
+        screen.getByRole('button', { name: /record consumables check/i })
+      );
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      first.unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return {
+              ...detailChecklist,
+              status: 'ACTIVE',
+              steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+              consumables: [{ ...discreteRunConsumable }],
+            };
+          }
+          if (
+            path === '/checklists/checklist-1/consumables/extra' &&
+            options?.method === 'PUT'
+          ) {
+            throw 'offline';
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+      await screen.findByText('Alcohol swab');
+      fireEvent.click(screen.getByRole('radio', { name: /^no$/i }));
+      fireEvent.click(
+        screen.getByRole('button', { name: /record consumables check/i })
+      );
+      expect(
+        await screen.findByText('Unable to record consumables check')
+      ).toBeInTheDocument();
+    });
+
+    it('redirects when the checklist load expires', async () => {
+      mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+
+      render(<ChecklistDetailPage />);
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+    });
+
+    it('redirects when an action expires', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return detailChecklist;
+          }
+          if (
+            path === '/checklists/checklist-1/start' &&
+            options?.method === 'PUT'
+          ) {
+            throw new MockApiError('expired', 401);
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+      fireEvent.click(
+        await screen.findByRole('button', { name: /start checklist/i })
+      );
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+    });
+
+    it('handles administration 401s and generic errors', async () => {
+      const available = [
+        {
+          id: 'vial-1',
+          variantId: 'var-1',
+          lotNumber: 'LOT-1',
+          expiry: '2027-01-01',
+          isAvailable: true,
+          variant: { id: 'var-1', label: '5 mL vial', packSize: '5mL' },
+        },
+      ];
+      const activeRun = {
+        ...detailChecklist,
+        status: 'ACTIVE',
+        steps: [{ ...detailChecklist.steps[0], isCompleted: true }],
+      };
+
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return activeRun;
+          }
+          if (path === '/medications/med-1' && !options?.method) {
+            return { id: 'med-1', availableVials: available };
+          }
+          if (
+            path === '/checklists/checklist-1/administer' &&
+            options?.method === 'POST'
+          ) {
+            throw new MockApiError('expired', 401);
+          }
+          return {};
+        }
+      );
+
+      const first = render(<ChecklistDetailPage />);
+      fireEvent.change(await screen.findByLabelText('Medication 1'), {
+        target: { value: 'var-1:LOT-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /record administration/i })
+      );
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      first.unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/checklists/checklist-1' && !options?.method) {
+            return activeRun;
+          }
+          if (path === '/medications/med-1' && !options?.method) {
+            return { id: 'med-1', availableVials: available };
+          }
+          if (
+            path === '/checklists/checklist-1/administer' &&
+            options?.method === 'POST'
+          ) {
+            throw 'offline';
+          }
+          return {};
+        }
+      );
+
+      render(<ChecklistDetailPage />);
+      fireEvent.change(await screen.findByLabelText('Medication 1'), {
+        target: { value: 'var-1:LOT-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /record administration/i })
+      );
+      expect(
+        await screen.findByText('Unable to record medication administration')
+      ).toBeInTheDocument();
     });
   });
 });

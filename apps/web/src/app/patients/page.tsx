@@ -11,14 +11,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../lib/auth';
+import { getErrorMessage } from '../../lib/api-error';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { Patient } from '../../lib/checklists';
+import { requireSession } from '../../lib/session';
 
 export default function PatientsPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -37,26 +34,14 @@ export default function PatientsPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load patients'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load patients'));
     } finally {
       setLoading(false);
     }
   }, [push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    if (!getUser()) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
-
+    if (!requireSession(push)) return;
     fetchPatients();
   }, [push, fetchPatients]);
 

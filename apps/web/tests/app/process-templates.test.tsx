@@ -7,10 +7,16 @@ import { apiRequest } from '../../src/lib/api-client';
 
 jest.mock('next/navigation', () => {
   const push = jest.fn();
+  let templateId: string | null = 'template-1';
   return {
     useRouter: () => ({ push }),
-    useSearchParams: () => new URLSearchParams('template=template-1'),
+    useSearchParams: () => ({
+      get: (key: string) => (key === 'template' ? templateId : null),
+    }),
     __mockPush: push,
+    __setTemplateId: (id: string | null) => {
+      templateId = id;
+    },
   };
 });
 
@@ -49,6 +55,11 @@ const mockedIsAuthenticated = isAuthenticated as jest.MockedFunction<
 >;
 const mockedLogout = logout as jest.MockedFunction<typeof logout>;
 const mockedApiRequest = apiRequest as unknown as jest.Mock;
+const setTemplateId = (
+  jest.requireMock('next/navigation') as unknown as {
+    __setTemplateId: (id: string | null) => void;
+  }
+).__setTemplateId;
 
 const user = {
   id: 'user-1',
@@ -132,10 +143,75 @@ const template = {
   ],
 };
 
+const interactiveTemplate = {
+  id: 'template-1',
+  name: 'Observations',
+  description: 'Keep going',
+  version: 1,
+  isActive: true,
+  medication: medications[0],
+  steps: [
+    {
+      id: 'step-1',
+      title: 'Step one',
+      description: 'First',
+      order: 1,
+      fields: [{ id: 'field-1', label: 'Temperature', order: 1 }],
+    },
+    { id: 'step-2', title: 'Step two', order: 2, fields: [] },
+  ],
+  consumables: [
+    {
+      id: 'tc-1',
+      consumableId: 'consumable-1',
+      quantity: 2,
+      order: 1,
+      stepOrder: 1,
+      consumable: consumables[0],
+    },
+    {
+      id: 'tc-2',
+      consumableId: 'consumable-3',
+      quantity: 1,
+      order: 2,
+      stepOrder: 2,
+      consumable: consumables[2],
+    },
+    {
+      id: 'tc-3',
+      consumableId: 'consumable-2',
+      quantity: 1,
+      order: 3,
+      stepOrder: null,
+      consumable: consumables[1],
+    },
+  ],
+};
+
+function mockEditLoads(
+  templateToLoad: unknown,
+  overrides: (path: string, options?: { method?: string }) => unknown = () =>
+    undefined
+) {
+  mockedApiRequest.mockImplementation(
+    async (path: string, options?: { method?: string }) => {
+      if (path === '/medications') return medications;
+      if (path === '/consumables') return consumables;
+      if (path === '/process-templates/template-1' && !options?.method) {
+        return templateToLoad;
+      }
+      const override = overrides(path, options);
+      if (override !== undefined) return override;
+      return {};
+    }
+  );
+}
+
 describe('process template pages', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    setTemplateId('template-1');
     mockedIsAuthenticated.mockReturnValue(true);
     mockedGetUser.mockReturnValue(user);
     mockedApiRequest.mockImplementation(
@@ -315,6 +391,105 @@ describe('process template pages', () => {
       expect(await screen.findByText('Denied')).toBeInTheDocument();
       expect(mockPush).not.toHaveBeenCalled();
     });
+
+    it('redirects when the template list expires', async () => {
+      mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+
+      render(<ProcessTemplatesPage />);
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+    });
+
+    it('lists steps, linked consumables and unlinked consumables, and toggles filters', async () => {
+      const complexTemplate = {
+        ...template,
+        id: 'template-2',
+        name: 'Complex template',
+        steps: [
+          {
+            id: 'step-a',
+            title: 'Observe',
+            order: 1,
+            description: 'Take notes',
+          },
+        ],
+        consumables: [
+          {
+            id: 'tc-a',
+            consumableId: 'consumable-1',
+            quantity: 2,
+            order: 2,
+            stepOrder: 1,
+            consumable: consumables[0],
+          },
+          {
+            id: 'tc-b',
+            consumableId: 'consumable-2',
+            quantity: 1,
+            order: 1,
+            stepOrder: 1,
+            consumable: consumables[1],
+          },
+          {
+            id: 'tc-c',
+            consumableId: 'consumable-3',
+            quantity: 4,
+            order: 2,
+            stepOrder: null,
+            consumable: consumables[2],
+          },
+          {
+            id: 'tc-d',
+            consumableId: 'consumable-1',
+            quantity: 5,
+            order: 1,
+            stepOrder: null,
+            consumable: consumables[0],
+          },
+        ],
+      };
+      const emptyStepsTemplate = {
+        ...template,
+        id: 'template-3',
+        name: 'No steps template',
+        steps: [],
+        consumables: undefined,
+      };
+      mockedApiRequest.mockImplementation(async (path: string) => {
+        if (path === '/process-templates?status=ACTIVE') {
+          return [complexTemplate, emptyStepsTemplate];
+        }
+        if (path === '/process-templates?status=ARCHIVED') return [];
+        return {};
+      });
+
+      render(<ProcessTemplatesPage />);
+
+      expect(
+        await screen.findByText('Complex template (v2)')
+      ).toBeInTheDocument();
+      expect(screen.getByText('No steps defined.')).toBeInTheDocument();
+      expect(
+        screen.getByText(/Needle ×1, Alcohol swab ×2/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /Consumables not linked to a step: Alcohol swab ×5, Glucose gel ×4/
+        )
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+      expect(
+        await screen.findByText(/no archived process templates found/i)
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Active' }));
+      expect(
+        await screen.findByText('Complex template (v2)')
+      ).toBeInTheDocument();
+    });
   });
 
   describe('EditProcessTemplatePage', () => {
@@ -428,6 +603,337 @@ describe('process template pages', () => {
         '/process-templates/template-1',
         expect.anything()
       );
+    });
+
+    it('edits metadata, steps, fields, consumables, and unassigned rows', async () => {
+      mockEditLoads(interactiveTemplate);
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Updated observations' },
+      });
+      fireEvent.change(
+        screen.getByLabelText(/template description \(optional\)/i),
+        { target: { value: 'Updated description' } }
+      );
+      fireEvent.change(screen.getByLabelText(/medication \(optional\)/i), {
+        target: { value: 'med-1' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Updated step' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 description \(optional\)/i), {
+        target: { value: 'Now with detail' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 recordable field 1/i), {
+        target: { value: 'Pulse' },
+      });
+      fireEvent.change(
+        screen.getByLabelText(/step 1 consumable 1 quantity/i),
+        { target: { value: '5' } }
+      );
+
+      fireEvent.click(
+        screen.getAllByRole('button', { name: /add recordable field/i })[0]
+      );
+      fireEvent.change(screen.getByLabelText(/step 1 recordable field 2/i), {
+        target: { value: 'Weight' },
+      });
+      fireEvent.click(
+        screen.getAllByRole('button', { name: /remove field/i })[1]
+      );
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 1/i })
+      );
+      fireEvent.change(screen.getByLabelText(/step 1 consumable 2$/i), {
+        target: { value: 'consumable-2' },
+      });
+      fireEvent.change(
+        screen.getByLabelText(/step 1 consumable 2 quantity/i),
+        { target: { value: '2' } }
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: /remove step 1 consumable 2/i })
+      );
+
+      fireEvent.change(
+        screen.getByLabelText(/unassigned consumable 1 quantity/i),
+        { target: { value: '3' } }
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /^add step$/i }));
+      expect(screen.getByLabelText(/step 3 title/i)).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', { name: /remove step 3/i })
+      );
+      expect(screen.queryByLabelText(/step 3 title/i)).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+
+      await waitFor(() =>
+        expect(mockedApiRequest).toHaveBeenCalledWith(
+          '/process-templates/template-1',
+          {
+            method: 'PUT',
+            body: {
+              name: 'Updated observations',
+              description: 'Updated description',
+              medicationId: 'med-1',
+              consumables: [
+                {
+                  consumableId: 'consumable-1',
+                  quantity: 5,
+                  order: 1,
+                  stepOrder: 1,
+                },
+                {
+                  consumableId: 'consumable-3',
+                  quantity: 1,
+                  order: 2,
+                  stepOrder: 2,
+                },
+                { consumableId: 'consumable-2', quantity: 3, order: 3 },
+              ],
+              steps: [
+                {
+                  title: 'Updated step',
+                  description: 'Now with detail',
+                  order: 1,
+                  fields: [{ label: 'Pulse', order: 1 }],
+                },
+                { title: 'Step two', order: 2 },
+              ],
+            },
+          }
+        )
+      );
+      expect(mockPush).toHaveBeenCalledWith('/process-templates');
+    });
+
+    it('reassigns and removes unassigned consumables', async () => {
+      mockEditLoads(interactiveTemplate);
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+
+      fireEvent.change(screen.getByLabelText(/unassigned consumable 1$/i), {
+        target: { value: 'consumable-1' },
+      });
+      expect(screen.getByLabelText(/unassigned consumable 1$/i)).toHaveValue(
+        'consumable-1'
+      );
+
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: /remove unassigned consumable 1/i,
+        })
+      );
+      expect(
+        screen.queryByText(/consumables not linked to a step/i)
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows a continuous supply note instead of a quantity field', async () => {
+      mockEditLoads(interactiveTemplate);
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+
+      expect(
+        screen.getByText(/continuous supply — stock is not deducted/i)
+      ).toBeInTheDocument();
+    });
+
+    it('rejects an inactive template version', async () => {
+      mockEditLoads({ ...template, isActive: false });
+
+      render(<EditProcessTemplatePage />);
+
+      expect(
+        await screen.findByText(
+          /only active process template versions can be edited/i
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('reports when no template was selected', async () => {
+      setTemplateId(null);
+
+      render(<EditProcessTemplatePage />);
+
+      expect(
+        await screen.findByText(/no process template was selected/i)
+      ).toBeInTheDocument();
+      expect(mockedApiRequest).not.toHaveBeenCalled();
+    });
+
+    it('handles load 401s and generic load errors', async () => {
+      mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+      const first = render(<EditProcessTemplatePage />);
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      first.unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockReset();
+      mockedApiRequest.mockRejectedValue(new MockApiError('Denied', 403));
+      const second = render(<EditProcessTemplatePage />);
+      expect(await screen.findByText('Denied')).toBeInTheDocument();
+      second.unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockReset();
+      mockedApiRequest.mockRejectedValue('offline');
+      render(<EditProcessTemplatePage />);
+      expect(
+        await screen.findByText('Unable to load process template')
+      ).toBeInTheDocument();
+    });
+
+    it('validates required name, step titles, and step order', async () => {
+      mockEditLoads(interactiveTemplate);
+      const first = render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: '   ' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText(/template name is required/i)
+      ).toBeInTheDocument();
+      first.unmount();
+
+      mockEditLoads(interactiveTemplate);
+      const second = render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: '' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText(/every step needs a title/i)
+      ).toBeInTheDocument();
+      second.unmount();
+
+      mockEditLoads(interactiveTemplate);
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.change(screen.getByLabelText(/step 1 order/i), {
+        target: { value: '0' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText(
+          /step order must be a whole number of 1 or more/i
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('validates step and unassigned consumables', async () => {
+      mockEditLoads(interactiveTemplate);
+      const first = render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 2/i })
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText(/each consumable on step 2 needs a selection/i)
+      ).toBeInTheDocument();
+      first.unmount();
+
+      mockEditLoads({
+        ...interactiveTemplate,
+        consumables: [
+          {
+            id: 'tc-u',
+            consumableId: '',
+            quantity: 1,
+            order: 1,
+            stepOrder: null,
+            consumable: consumables[0],
+          },
+        ],
+      });
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText(/each unassigned consumable needs a selection/i)
+      ).toBeInTheDocument();
+    });
+
+    it('rejects duplicate consumables across the template', async () => {
+      mockEditLoads(interactiveTemplate);
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 2/i })
+      );
+      fireEvent.change(screen.getByLabelText(/step 2 consumable 2$/i), {
+        target: { value: 'consumable-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText(
+          /each consumable can only appear once across the template/i
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('handles submit 401s and generic submit errors', async () => {
+      mockEditLoads(interactiveTemplate, (path, options) => {
+        if (
+          path === '/process-templates/template-1' &&
+          options?.method === 'PUT'
+        ) {
+          throw new MockApiError('expired', 401);
+        }
+        return undefined;
+      });
+      const first = render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      first.unmount();
+
+      jest.clearAllMocks();
+      mockEditLoads(interactiveTemplate, (path, options) => {
+        if (
+          path === '/process-templates/template-1' &&
+          options?.method === 'PUT'
+        ) {
+          throw 'offline';
+        }
+        return undefined;
+      });
+      render(<EditProcessTemplatePage />);
+      await screen.findByDisplayValue('Observations');
+      fireEvent.click(
+        screen.getByRole('button', { name: /save new version/i })
+      );
+      expect(
+        await screen.findByText('Unable to update process template')
+      ).toBeInTheDocument();
     });
   });
 
@@ -689,6 +1195,184 @@ describe('process template pages', () => {
 
       expect(await screen.findByText('Denied')).toBeInTheDocument();
       expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it('handles option-load 401s and generic errors', async () => {
+      mockedApiRequest.mockRejectedValue(new MockApiError('expired', 401));
+      const first = render(<NewProcessTemplatePage />);
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
+      first.unmount();
+
+      jest.clearAllMocks();
+      mockedApiRequest.mockReset();
+      mockedApiRequest.mockRejectedValue('offline');
+      render(<NewProcessTemplatePage />);
+      expect(await screen.findByText('Unable to load options')).toBeInTheDocument();
+    });
+
+    it('validates step order and consumable conflicts', async () => {
+      const first = render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Infusion' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Step one' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 order/i), {
+        target: { value: '0' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+      expect(
+        await screen.findByText(
+          /step order must be a whole number of 1 or more/i
+        )
+      ).toBeInTheDocument();
+      first.unmount();
+
+      jest.clearAllMocks();
+      const second = render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Infusion' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Step one' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^add step$/i }));
+      fireEvent.change(screen.getByLabelText(/step 2 title/i), {
+        target: { value: 'Step two' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 2 order/i), {
+        target: { value: '1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+      expect(
+        await screen.findByText(/step order numbers must be unique/i)
+      ).toBeInTheDocument();
+      second.unmount();
+
+      jest.clearAllMocks();
+      const third = render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Infusion' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Step one' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 1/i })
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+      expect(
+        await screen.findByText(/each consumable on step 1 needs a selection/i)
+      ).toBeInTheDocument();
+      third.unmount();
+
+      jest.clearAllMocks();
+      render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Infusion' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Step one' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 1/i })
+      );
+      fireEvent.change(screen.getByLabelText(/step 1 consumable 1$/i), {
+        target: { value: 'consumable-1' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^add step$/i }));
+      fireEvent.change(screen.getByLabelText(/step 2 title/i), {
+        target: { value: 'Step two' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 2/i })
+      );
+      fireEvent.change(screen.getByLabelText(/step 2 consumable 1$/i), {
+        target: { value: 'consumable-1' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+      expect(
+        await screen.findByText(
+          /each consumable can only appear once across the template/i
+        )
+      ).toBeInTheDocument();
+    });
+
+    it('adds and removes steps, fields, and consumables', async () => {
+      render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+
+      fireEvent.click(screen.getByRole('button', { name: /^add step$/i }));
+      expect(screen.getByLabelText(/step 2 title/i)).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getAllByRole('button', { name: /add recordable field/i })[0]
+      );
+      expect(
+        screen.getByLabelText(/step 1 recordable field 1/i)
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /remove field/i }));
+      expect(
+        screen.queryByLabelText(/step 1 recordable field 1/i)
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /add consumable to step 1/i })
+      );
+      expect(screen.getByLabelText(/step 1 consumable 1$/i)).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole('button', { name: /remove step 1 consumable 1/i })
+      );
+      expect(
+        screen.queryByLabelText(/step 1 consumable 1$/i)
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /remove step 2/i }));
+      expect(screen.queryByLabelText(/step 2 title/i)).not.toBeInTheDocument();
+    });
+
+    it('redirects when template creation expires', async () => {
+      mockedApiRequest.mockImplementation(
+        async (path: string, options?: { method?: string }) => {
+          if (path === '/medications') return medications;
+          if (path === '/consumables') return consumables;
+          if (path === '/process-templates' && options?.method === 'POST') {
+            throw new MockApiError('expired', 401);
+          }
+          return {};
+        }
+      );
+
+      render(<NewProcessTemplatePage />);
+      await screen.findByRole('option', { name: /immunoglobulin/i });
+      fireEvent.change(screen.getByLabelText(/^name$/i), {
+        target: { value: 'Infusion' },
+      });
+      fireEvent.change(screen.getByLabelText(/step 1 title/i), {
+        target: { value: 'Step one' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: /create process template/i })
+      );
+
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
+      );
     });
   });
 });

@@ -18,12 +18,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../../lib/auth';
+import { getErrorMessage } from '../../../lib/api-error';
 import { ApiError, apiRequest } from '../../../lib/api-client';
 import {
   ChecklistRun,
@@ -31,6 +27,7 @@ import {
   ChecklistRunStep,
   MedicationStockVial,
 } from '../../../lib/checklists';
+import { requireSession } from '../../../lib/session';
 
 function formatName(user?: { firstName: string; lastName: string }) {
   if (!user) return 'Unknown';
@@ -169,26 +166,14 @@ function ChecklistDetail() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load checklist'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load checklist'));
     } finally {
       setLoading(false);
     }
   }, [checklistId, push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    if (!getUser()) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
-
+    if (!requireSession(push)) return;
     fetchChecklist();
   }, [push, fetchChecklist]);
 
@@ -212,9 +197,7 @@ function ChecklistDetail() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setActionError(
-        error instanceof Error ? error.message : 'Unable to update checklist'
-      );
+      setActionError(getErrorMessage(error, 'Unable to update checklist'));
     }
   };
 
@@ -275,9 +258,7 @@ function ChecklistDetail() {
         return;
       }
       setActionError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to record medication administration'
+        getErrorMessage(error, 'Unable to record medication administration')
       );
     } finally {
       setAdministering(false);
@@ -385,9 +366,7 @@ function ChecklistDetail() {
         return;
       }
       setActionError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to record consumables check'
+        getErrorMessage(error, 'Unable to record consumables check')
       );
     } finally {
       setSavingExtras(false);

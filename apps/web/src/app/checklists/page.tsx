@@ -14,14 +14,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import {
-  getUser,
-  isAuthenticated,
-  logout,
-  SESSION_EXPIRED_PATH,
-} from '../../lib/auth';
+import { SESSION_EXPIRED_PATH } from '../../lib/auth';
+import { getErrorMessage } from '../../lib/api-error';
 import { ApiError, apiRequest } from '../../lib/api-client';
 import { ChecklistRun, isActiveChecklist } from '../../lib/checklists';
+import { requireSession } from '../../lib/session';
 
 function ChecklistList({
   checklists,
@@ -84,26 +81,14 @@ export default function ChecklistsPage() {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load checklists'
-      );
+      setLoadError(getErrorMessage(error, 'Unable to load checklists'));
     } finally {
       setLoading(false);
     }
   }, [push]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      push('/login');
-      return;
-    }
-
-    if (!getUser()) {
-      logout();
-      push(SESSION_EXPIRED_PATH);
-      return;
-    }
-
+    if (!requireSession(push)) return;
     fetchChecklists();
   }, [push, fetchChecklists]);
 
