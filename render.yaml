@@ -57,7 +57,9 @@ services:
         value: '10000'
       - key: ENABLE_SWAGGER_IN_PRODUCTION
         value: 'false'
-      # Clinical workflow routes stay 404 until this is explicitly enabled by a
-      # human after paid always-on hosting and the backup rehearsal are done.
+      # Clinical workflow routes are deliberately fail-closed unless this is
+      # explicitly true. Enabled on 2026-12-10 for internal MVP testing with
+      # human approval; paid hosting and the managed backup rehearsal are still
+      # open items before any clinician pilot.
       - key: ENABLE_WORKFLOW_ROUTES
-        value: 'false'
+        value: 'true'

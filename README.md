@@ -12,7 +12,7 @@ Phenol is a clinical-safety application for healthcare teams. It keeps medicatio
 - **Workspace**: pnpm monorepo with shared config in `packages/config` and shared types in `packages/types`.
 - **CI/CD**: GitHub Actions gates lint, typecheck, coverage tests and build before deployment. The required status check is `CI Required Checks`.
 - **Auth**: JWT/Passport with seeded `ADMIN` and `CLINICIAN` roles.
-- **Workflow exposure**: users, medications, patients, process templates and checklist runs are registered locally, but production workflow routes stay unavailable until `ENABLE_WORKFLOW_ROUTES` is explicitly enabled after the documented gates.
+- **Workflow exposure**: users, medications, consumables, inventory, patients, process templates and checklist runs are registered locally and in production. Production exposure is fail-closed behind `ENABLE_WORKFLOW_ROUTES`, which the Render blueprint sets to `true` from 2026-12-10 for internal MVP testing.
 
 ## Quick start
 

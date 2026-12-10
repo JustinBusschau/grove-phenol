@@ -13,7 +13,7 @@ Paid always-on hosting is deferred to the clinician-pilot/public-release decisio
 
 If a genuinely always-on free API is mandatory before the pilot, Oracle Cloud's Always Free Ampere VM is the only option found that meets it, but it trades managed deployment for VM operations. Koyeb's free web service is a lower-effort preview alternative with a longer idle period, but it still scales to zero and is not always-on.
 
-This evaluation does not change the workflow-exposure switch: `ENABLE_WORKFLOW_ROUTES` remains `false` until the existing backup, proxy-trust, approval and smoke-test gates are met.
+Hosting and workflow exposure are separate decisions. The Render blueprint sets `ENABLE_WORKFLOW_ROUTES` to `true` from 2026-12-10 for internal MVP testing, with the Render Free cold-start limitation accepted and explicit human approval. The managed backup/restore rehearsal and the post-exposure write-path smoke tests remain open, so the production database should not hold real patient information.
 
 ## Options assessed
 

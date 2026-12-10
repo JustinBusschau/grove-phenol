@@ -1,10 +1,11 @@
 # Production MVP deployment
 
-This repository follows a free-first deployment path. The first production slice is deliberately thin: a static Next.js export hosted on Cloudflare Pages. It proves push-driven CI/CD without implying that the clinical API, database, or workflow state machine is live.
+This repository follows a free-first deployment path. The first production slice is deliberately thin: a static Next.js export hosted on Cloudflare Pages with a NestJS API and Neon database behind it. It proves push-driven CI/CD without implying that the clinical MVP is ready for a clinician pilot.
 
 ## What is live now
 
-- Static web pages at `https://grove-phenol.pages.dev`: landing page, login form UI, and existing placeholder pages.
+- Static web pages at `https://grove-phenol.pages.dev`: landing page, login form UI, and the medication, patient, process-template and checklist pages.
+- User, medication, consumable, inventory, patient, process-template, checklist-run and audit workflow routes in production. `ENABLE_WORKFLOW_ROUTES` is set to `true` in the Render blueprint with explicit human approval recorded on 2026-12-10, so the routes become reachable when the Render service picks up that value on its next API deploy.
 - CI gate on every PR to `main` and every push to `main`.
 - Deployment to Cloudflare Pages on push to `main` after CI passes.
 - Manual runs of `CI Required Checks` from `main` can also deploy, which is useful for verification.
@@ -14,12 +15,21 @@ The first verified production deployment was GitHub Actions run `46174373278` on
 
 Not live yet:
 
-- User, medication, patient, process-template, checklist-run and audit workflow routes in production; they remain unregistered until `ENABLE_WORKFLOW_ROUTES` is explicitly enabled.
 - Paid always-on API hosting; Render Free still sleeps after 15 idle minutes.
 - A completed managed Neon backup/restore rehearsal.
-- Any claim that the clinical MVP is operational.
+- Any claim that the clinical MVP is operational or suitable for real patient data during a pilot.
 
-The deployed static build targets the live Render API at `https://phenol-api.onrender.com`; health and authentication are live, but clinical workflow routes are not.
+The deployed static build targets the live Render API at `https://phenol-api.onrender.com`. Health and authentication are reachable now, and the clinical workflow routes become reachable after the next API deploy carries `ENABLE_WORKFLOW_ROUTES=true`. The API and database slice still runs on free instances.
+
+### Workflow exposure decision, 2026-12-10
+
+A human explicitly approved exposing the clinical workflow routes for internal MVP testing. The approval accepted the Render Free cold-start limitation and the in-memory rate limiter, which suits a single API instance. The managed Neon backup/restore rehearsal and the remaining post-exposure smoke tests are still open and are recorded below. Nothing in this decision changes the patient-data rules: do not enter real patient information until the pilot hosting and backup positions are settled.
+
+To verify the exposure after a deploy, run the read-only smoke check:
+
+```bash
+API_URL=https://phenol-api.onrender.com WEB_URL=https://grove-phenol.pages.dev bash scripts/smoke-api.sh
+```
 
 ## Free-tier warm-up
 
@@ -130,7 +140,7 @@ The pending change set addresses the blockers for this thin slice:
 - JWT signing and verification share one configured secret through `JwtModule.registerAsync`; no code fallback remains.
 - The seed hashes passwords, takes production bootstrap credentials from environment variables, and skips sample medications, process templates, synthetic patients and checklist runs in production.
 - `render.yaml` starts the API via `apps/api/scripts/start.sh`, which runs `prisma migrate deploy` using Neon's direct connection, then seeds roles and bootstrap users with `NODE_ENV=production` over the pooled connection, and finally starts the API. This is idempotent and works on Render Free, which cannot open a Shell or reliably run `initialDeployHook`.
-- In production only the health and auth modules are registered unless `ENABLE_WORKFLOW_ROUTES` is explicitly enabled; user, medication, patient, process-template and checklist-run routes stay local-only by default.
+- In production the health and auth modules are always registered, and the user, medication, consumable, inventory, patient, process-template and checklist-run modules are registered because `ENABLE_WORKFLOW_ROUTES` is set to `true`.
 - `/health/ready` returns 503 on database failure without leaking raw database errors, while `/health/live` stays suitable for liveness checks.
 - Production CORS allows only `WEB_URL`; the Docker build context excludes local `.env` files.
 
@@ -145,15 +155,17 @@ The static web build now targets the live API through the repository-level `NEXT
 
 ## Controlled workflow exposure
 
-`ENABLE_WORKFLOW_ROUTES` is fail-closed in production. Outside production, users, medications, patients, process templates and checklist runs are always registered so local development is unchanged. In production they are omitted unless the value is exactly `true` or `1`. The Render blueprint currently sets it to `false`, so workflow routes remain unregistered.
+`ENABLE_WORKFLOW_ROUTES` is fail-closed in production. Outside production, users, medications, consumables, inventory, patients, process templates and checklist runs are always registered so local development is unchanged. In production they are omitted unless the value is exactly `true` or `1`. The Render blueprint sets it to `true`, and the live service must carry the same value, which is checked with `scripts/smoke-api.sh` after a deploy.
 
-This slice only prepares the switch; it does not expose clinical workflows. Paid always-on hosting is not required to build or internally test the MVP; it is a pilot decision recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md). Before enabling the flag, a human must:
+Paid always-on hosting is not required to build or internally test the MVP; it is a pilot decision recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md). The documented gates and their status are:
 
-1. Accept the current Render Free cold-start limitation for internal testing, or choose the hosting option for the pilot.
-2. Confirm the effective proxy-hop setting on the actual service, not just in `render.yaml`.
-3. Complete the managed Neon backup/restore rehearsal in [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
-4. Record an explicit workflow-exposure decision and deployment approval.
-5. Smoke-test 401/403 handling, invalid state transitions, audit events, rate-limit headers and the no-PII rules after exposure.
+1. Accept the current Render Free cold-start limitation for internal testing, or choose the hosting option for the pilot. Accepted for internal testing on 2026-12-10.
+2. Confirm the effective proxy-hop setting on the actual service, not just in `render.yaml`. Partly met: `render.yaml` sets `TRUST_PROXY_HOPS=1` for Render's single proxy hop, but the live value still needs checking in the Render dashboard before audit IPs and rate-limit keys can be fully trusted.
+3. Complete the managed Neon backup/restore rehearsal in [BACKUP_RESTORE.md](BACKUP_RESTORE.md). Open.
+4. Record an explicit workflow-exposure decision and deployment approval. Recorded on 2026-12-10.
+5. Smoke-test 401/403 handling, invalid state transitions, audit events, rate-limit headers and the no-PII rules after exposure. The read-only part is covered by `scripts/smoke-api.sh`, which checks health, 401 on every workflow route, CORS for the Pages origin and rate-limit headers. The write-path checks still need a run against production with non-PII test data.
+
+Items 2, 3 and the write-path part of item 5 were accepted as open risk when the switch was flipped. Until they are closed, treat the workflow data as recoverable only from Neon's own retention, and do not enter real patient information.
 
 ## Completed setup
 
@@ -174,7 +186,7 @@ Verified evidence:
 - `POST /auth/login` succeeds for both seeded roles using the Render `BOOTSTRAP_*` credentials; Nest returns 201 by default for POST.
 - Invalid credentials return 401.
 - CORS returns the Pages origin for `https://grove-phenol.pages.dev` and no allow-origin header for unrelated origins, including POST preflight.
-- Workflow routes remain unregistered in production, so no clinical workflow is claimed live.
+- Workflow routes were unregistered during that verification. `ENABLE_WORKFLOW_ROUTES` was enabled on 2026-12-10, so the 401, CORS and rate-limit checks in `scripts/smoke-api.sh` need a fresh run to record post-exposure evidence.
 - Published web chunks contain the Render hostname and no localhost fallback.
 
 Because Render Free cannot open a Shell and the one-time `initialDeployHook` produced no seed log lines, seeding was moved into `apps/api/scripts/start.sh`. It runs idempotently at API startup with `NODE_ENV=production`.
@@ -182,14 +194,14 @@ Because Render Free cannot open a Shell and the one-time `initialDeployHook` pro
 Remaining follow-ups:
 
 1. Record the live health, login and web-build evidence on the board tickets.
-2. Keep explicit deployment approval deferred until the workflow API and paid hosting decisions are made; see `PHENOL-122`.
+2. Record post-exposure smoke-test evidence with `scripts/smoke-api.sh` and a write-path run against non-PII test data.
 3. Decide the hosting stance before any clinician pilot: accept free-tier cold starts with sign-off, or use the always-on option recorded in [FREE_HOSTING_DECISION.md](FREE_HOSTING_DECISION.md).
 4. Complete the managed Neon backup/restore rehearsal from [BACKUP_RESTORE.md](BACKUP_RESTORE.md); the local Docker rehearsal in `scripts/backup-restore-drill.sh` covers dump/restore mechanics without credentials.
-5. Keep `ENABLE_WORKFLOW_ROUTES=false` until items 3 and 4 are done and a human explicitly approves workflow exposure.
+5. Keep real patient information out of the production database until items 3 and 4 are done.
 
 ## Abuse-case verification (PHENOL-103)
 
-`apps/api/src/abuse-cases.spec.ts` exercises protected routes over HTTP with the real JWT and role guards and the production validation-pipe settings. It covers unauthenticated access, malformed and expired tokens, an unknown role, a clinician on admin-only archive/setup routes, invalid patient fields, unexpected identifying fields on checklist creation, an unknown negative `stock` field, an invalid state transition and a step from another checklist. All cases pass locally. No production workflow routes were exposed to run them.
+`apps/api/src/abuse-cases.spec.ts` exercises protected routes over HTTP with the real JWT and role guards and the production validation-pipe settings. It covers unauthenticated access, malformed and expired tokens, an unknown role, a clinician on admin-only archive/setup routes, invalid patient fields, unexpected identifying fields on checklist creation, an unknown negative `stock` field, an invalid state transition and a step from another checklist. All cases pass locally. They were run before production workflow routes were exposed, so the same checks should be repeated over HTTP against the deployed API with non-PII test data.
 
 Findings for clinical product-owner acceptance:
 
