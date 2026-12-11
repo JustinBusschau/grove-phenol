@@ -100,7 +100,7 @@ describe('Medications pages', () => {
     );
   });
 
-  it('hides deactivate for non-admin users', async () => {
+  it('hides admin actions for non-admin users', async () => {
     mockedGetUser.mockReturnValue({
       id: 'user-2',
       role: 'CLINICIAN',
@@ -120,6 +120,12 @@ describe('Medications pages', () => {
 
     render(<MedicationsPage />);
     await screen.findByText('Immunoglobulin');
+    expect(
+      screen.queryByRole('link', { name: /new medication/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /^edit$/i })
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /deactivate/i })
     ).not.toBeInTheDocument();
@@ -152,6 +158,23 @@ describe('Medications pages', () => {
       })
     );
     expect(mockPush).toHaveBeenCalledWith('/medications');
+  });
+
+  it('blocks medication creation for non-admin users', async () => {
+    mockedGetUser.mockReturnValue({
+      id: 'user-2',
+      role: 'CLINICIAN',
+      email: 'c@p.local',
+      firstName: 'C',
+      lastName: 'U',
+    });
+
+    render(<NewMedicationPage />);
+
+    expect(
+      await screen.findByText(/only administrators can add medications/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Name$/i)).not.toBeInTheDocument();
   });
 
   it('edits a medication', async () => {
@@ -265,7 +288,7 @@ describe('Medications pages', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('hides variant editing from non-admin users', async () => {
+  it('blocks medication editing for non-admin users', async () => {
     mockedGetUser.mockReturnValue({
       id: 'user-2',
       role: 'CLINICIAN',
@@ -273,30 +296,14 @@ describe('Medications pages', () => {
       firstName: 'C',
       lastName: 'U',
     });
-    mockedApiRequest.mockResolvedValueOnce({
-      id: 'med-1',
-      name: 'Preparation H',
-      concentration: '10',
-      unit: 'vial',
-      isActive: true,
-      variants: [
-        {
-          id: 'var-1',
-          label: '10 mL vial',
-          packSize: '10mL',
-          isActive: true,
-        },
-      ],
-      stockDeliveries: [],
-      availableVials: [],
-    });
 
     render(<EditMedicationPage />);
 
-    await screen.findByText('10 mL vial');
     expect(
-      screen.queryByRole('button', { name: /edit variant/i })
-    ).not.toBeInTheDocument();
+      await screen.findByText(/only administrators can edit medications/i)
+    ).toBeInTheDocument();
+    expect(mockedApiRequest).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/^Name$/i)).not.toBeInTheDocument();
   });
 
   it('adds variants, records delivery vials, and deactivates a variant', async () => {
@@ -646,17 +653,58 @@ describe('Medications pages', () => {
       })
     );
 
+    fireEvent.change(screen.getByLabelText(/reason for stock correction/i), {
+      target: { value: 'Damaged in transit' },
+    });
     fireEvent.click(
       screen.getByRole('button', { name: /mark unavailable/i })
     );
     await waitFor(() =>
       expect(mockedApiRequest).toHaveBeenCalledWith(
         '/medications/med-1/stock-vials/vial-1',
-        { method: 'PUT', body: { isAvailable: false } }
+        {
+          method: 'PUT',
+          body: { isAvailable: false, reason: 'Damaged in transit' },
+        }
       )
     );
     await waitFor(() =>
       expect(mockedApiRequest).toHaveBeenCalledWith('/medications/med-1')
+    );
+  });
+
+  it('requires a reason before marking a vial unavailable', async () => {
+    mockedApiRequest.mockResolvedValueOnce({
+      id: 'med-1',
+      name: 'Preparation H',
+      concentration: '10',
+      unit: 'vial',
+      isActive: true,
+      variants: [],
+      stockDeliveries: [],
+      availableVials: [
+        {
+          id: 'vial-1',
+          deliveryId: 'delivery-1',
+          variantId: 'var-1',
+          lotNumber: 'LOT-1',
+          expiry: '04/2027',
+          isAvailable: true,
+        },
+      ],
+    });
+
+    render(<EditMedicationPage />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: /mark unavailable/i })
+    );
+
+    expect(
+      await screen.findByText(/a reason is required to correct stock/i)
+    ).toBeInTheDocument();
+    expect(mockedApiRequest).not.toHaveBeenCalledWith(
+      '/medications/med-1/stock-vials/vial-1',
+      expect.anything()
     );
   });
 
@@ -1084,8 +1132,12 @@ describe('Medications pages', () => {
     );
 
     const { unmount } = render(<EditMedicationPage />);
+    await screen.findByRole('button', { name: /mark unavailable/i });
+    fireEvent.change(screen.getByLabelText(/reason for stock correction/i), {
+      target: { value: 'Damaged in transit' },
+    });
     fireEvent.click(
-      await screen.findByRole('button', { name: /mark unavailable/i })
+      screen.getByRole('button', { name: /mark unavailable/i })
     );
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
@@ -1106,8 +1158,12 @@ describe('Medications pages', () => {
       }
     );
     render(<EditMedicationPage />);
+    await screen.findByRole('button', { name: /mark unavailable/i });
+    fireEvent.change(screen.getByLabelText(/reason for stock correction/i), {
+      target: { value: 'Damaged in transit' },
+    });
     fireEvent.click(
-      await screen.findByRole('button', { name: /mark unavailable/i })
+      screen.getByRole('button', { name: /mark unavailable/i })
     );
     expect(await screen.findByText('offline')).toBeInTheDocument();
   });

@@ -89,6 +89,7 @@ describe('consumables pages', () => {
   });
 
   it('lists consumables and lets any clinician set the stock count', async () => {
+    mockedGetUser.mockReturnValue(clinician);
     let stockCount = consumable.stockCount;
     mockedApiRequest.mockImplementation(
       async (path: string, options?: { method?: string; body?: unknown }) => {
@@ -111,12 +112,15 @@ describe('consumables pages', () => {
     fireEvent.change(screen.getByLabelText(/stock count/i), {
       target: { value: '72' },
     });
+    fireEvent.change(screen.getByLabelText(/reason for correcting/i), {
+      target: { value: 'Physical count' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
 
     await waitFor(() =>
       expect(mockedApiRequest).toHaveBeenCalledWith('/consumables/con-1/stock', {
         method: 'PUT',
-        body: { stockCount: 72 },
+        body: { stockCount: 72, reason: 'Physical count' },
       })
     );
     expect(
@@ -147,6 +151,27 @@ describe('consumables pages', () => {
     expect(
       await screen.findByText(/stock must be a whole number of 0 or more/i)
     ).toBeInTheDocument();
+  });
+
+  it('requires a reason before correcting consumable stock', async () => {
+    mockedGetUser.mockReturnValue(clinician);
+    mockedApiRequest.mockResolvedValue([consumable]);
+
+    render(<ConsumablesPage />);
+    await screen.findByText('Alcohol swab');
+
+    fireEvent.change(screen.getByLabelText(/stock count/i), {
+      target: { value: '72' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
+
+    expect(
+      await screen.findByText(/a reason is required to correct stock/i)
+    ).toBeInTheDocument();
+    expect(mockedApiRequest).not.toHaveBeenCalledWith(
+      '/consumables/con-1/stock',
+      expect.anything()
+    );
   });
 
   it('deactivates a consumable as an admin', async () => {
@@ -348,12 +373,15 @@ describe('consumables pages', () => {
     fireEvent.change(screen.getByLabelText(/stock count/i), {
       target: { value: '5' },
     });
+    fireEvent.change(screen.getByLabelText(/reason for correcting/i), {
+      target: { value: 'Physical count' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
 
     await waitFor(() =>
       expect(mockedApiRequest).toHaveBeenCalledWith('/consumables/con-1/stock', {
         method: 'PUT',
-        body: { stockCount: 5, isInUse: true },
+        body: { stockCount: 5, isInUse: true, reason: 'Physical count' },
       })
     );
   });
@@ -371,6 +399,9 @@ describe('consumables pages', () => {
 
     const first = render(<ConsumablesPage />);
     await screen.findByText('Alcohol swab');
+    fireEvent.change(screen.getByLabelText(/reason for correcting/i), {
+      target: { value: 'Physical count' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith('/login?expired=1')
@@ -389,6 +420,9 @@ describe('consumables pages', () => {
     );
     render(<ConsumablesPage />);
     await screen.findByText('Alcohol swab');
+    fireEvent.change(screen.getByLabelText(/reason for correcting/i), {
+      target: { value: 'Physical count' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /save stock/i }));
     expect(
       await screen.findByText('Unable to update stock')

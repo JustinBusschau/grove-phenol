@@ -58,7 +58,7 @@ export class MedicationsController {
   }
 
   @Post()
-  @Roles('ADMIN', 'CLINICIAN')
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Create new medication' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid medication payload')
@@ -72,7 +72,7 @@ export class MedicationsController {
   }
 
   @Put(':id')
-  @Roles('ADMIN', 'CLINICIAN')
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Update medication' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid medication update payload')
@@ -105,7 +105,7 @@ export class MedicationsController {
   }
 
   @Post(':id/variants')
-  @Roles('ADMIN', 'CLINICIAN')
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Create a medication pack-size variant' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid variant payload')
@@ -126,7 +126,7 @@ export class MedicationsController {
   }
 
   @Put(':id/variants/:variantId')
-  @Roles('ADMIN', 'CLINICIAN')
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Update a medication pack-size variant' })
   @ApiAuthenticatedRoute()
   @ApiInvalidRequest('Invalid variant update payload')
@@ -170,7 +170,7 @@ export class MedicationsController {
   }
 
   @Post(':id/stock-deliveries')
-  @Roles('ADMIN', 'CLINICIAN')
+  @Roles('ADMIN')
   @ApiOperation({
     summary: 'Record a replenishment delivery of individual stock vials',
   })

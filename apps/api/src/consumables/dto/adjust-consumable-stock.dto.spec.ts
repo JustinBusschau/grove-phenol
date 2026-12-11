@@ -33,4 +33,11 @@ describe('AdjustConsumableStockDto', () => {
     );
     expect(overlong.map((error) => error.property)).toContain('reason');
   });
+
+  it('requires a correction reason', async () => {
+    const errors = await validate(
+      plainToInstance(AdjustConsumableStockDto, { stockCount: 1 })
+    );
+    expect(errors.map((error) => error.property)).toContain('reason');
+  });
 });

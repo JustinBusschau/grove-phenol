@@ -84,12 +84,14 @@ export default function ProcessTemplatesPage() {
         title="Process templates"
         description="Versioned process definitions for infusion checklists."
         actions={
-          <Button asChild>
-            <Link href="/process-templates/new">
-              <Plus aria-hidden="true" />
-              New process template
-            </Link>
-          </Button>
+          isAdmin && (
+            <Button asChild>
+              <Link href="/process-templates/new">
+                <Plus aria-hidden="true" />
+                New process template
+              </Link>
+            </Button>
+          )
         }
       />
 
@@ -141,15 +143,20 @@ export default function ProcessTemplatesPage() {
       ) : templates.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {status === 'ACTIVE'
-            ? 'No active process templates found. '
-            : 'No archived process templates found. '}
-          <Link
-            href="/process-templates/new"
-            className="text-primary underline-offset-4 hover:underline"
-          >
-            Create a process template
-          </Link>
-          .
+            ? 'No active process templates found.'
+            : 'No archived process templates found.'}
+          {isAdmin && (
+            <>
+              {' '}
+              <Link
+                href="/process-templates/new"
+                className="text-primary underline-offset-4 hover:underline"
+              >
+                Create a process template
+              </Link>
+              .
+            </>
+          )}
         </p>
       ) : (
         <div className="space-y-4">

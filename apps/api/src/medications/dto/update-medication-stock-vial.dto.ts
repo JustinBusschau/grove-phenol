@@ -1,5 +1,12 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 export class UpdateMedicationStockVialDto {
   @ApiPropertyOptional({
@@ -10,15 +17,15 @@ export class UpdateMedicationStockVialDto {
   @IsBoolean()
   isAvailable?: boolean;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: 'Vial damaged during stock take',
     maxLength: 500,
     description:
       'Why the vial availability is being corrected. Do not include patient details.',
   })
-  @IsOptional()
   @IsString()
+  @IsNotEmpty()
   @Matches(/\S/, { message: 'reason must not be blank' })
   @MaxLength(500)
-  reason?: string;
+  reason!: string;
 }

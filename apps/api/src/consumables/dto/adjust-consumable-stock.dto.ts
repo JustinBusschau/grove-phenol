@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
@@ -28,15 +29,15 @@ export class AdjustConsumableStockDto {
   @IsBoolean()
   isInUse?: boolean;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: 'Physical count in the stock cupboard',
     maxLength: 500,
     description:
       'Why the stock count is being corrected. Do not include patient details.',
   })
-  @IsOptional()
   @IsString()
+  @IsNotEmpty()
   @Matches(/\S/, { message: 'reason must not be blank' })
   @MaxLength(500)
-  reason?: string;
+  reason!: string;
 }

@@ -119,6 +119,7 @@ export default function InventoryPage() {
   const [actionError, setActionError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const { push } = useRouter();
 
   const fetchInventory = useCallback(async () => {
@@ -139,7 +140,9 @@ export default function InventoryPage() {
   }, [push]);
 
   useEffect(() => {
-    if (!requireSession(push)) return;
+    const user = requireSession(push);
+    if (!user) return;
+    setIsAdmin(user.role === 'ADMIN');
     void fetchInventory();
   }, [push, fetchInventory]);
 
@@ -542,16 +545,18 @@ export default function InventoryPage() {
               </Button>
             </div>
 
-            <p className="text-sm">
-              <Link
-                className="text-primary underline-offset-4 hover:underline"
-                href={`/medications/edit?medication=${encodeURIComponent(
-                  medication.id
-                )}`}
-              >
-                Manage lots and deliveries for {medication.name}
-              </Link>
-            </p>
+            {isAdmin && (
+              <p className="text-sm">
+                <Link
+                  className="text-primary underline-offset-4 hover:underline"
+                  href={`/medications/edit?medication=${encodeURIComponent(
+                    medication.id
+                  )}`}
+                >
+                  Manage lots and deliveries for {medication.name}
+                </Link>
+              </p>
+            )}
           </form>
         )}
       </li>

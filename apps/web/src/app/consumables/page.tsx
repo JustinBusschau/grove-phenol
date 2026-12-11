@@ -22,6 +22,7 @@ export default function ConsumablesPage() {
   const [consumables, setConsumables] = useState<Consumable[]>([]);
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [inUseDrafts, setInUseDrafts] = useState<Record<string, boolean>>({});
+  const [reasonDrafts, setReasonDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -73,6 +74,11 @@ export default function ConsumablesPage() {
       setActionError('Stock must be a whole number of 0 or more.');
       return;
     }
+    const reason = (reasonDrafts[consumable.id] ?? '').trim();
+    if (!reason) {
+      setActionError('A reason is required to correct stock.');
+      return;
+    }
 
     setActionError('');
     setActionMessage('');
@@ -87,10 +93,12 @@ export default function ConsumablesPage() {
             ...(consumable.trackingMode === 'CONTINUOUS'
               ? { isInUse: inUseDrafts[consumable.id] ?? false }
               : {}),
+            reason,
           },
         }
       );
       setActionMessage(`Stock for ${consumable.name} updated.`);
+      setReasonDrafts((current) => ({ ...current, [consumable.id]: '' }));
       await fetchConsumables();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -232,6 +240,23 @@ export default function ConsumablesPage() {
                         ? 'Saving...'
                         : 'Save stock'}
                     </Button>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor={`reason-${consumable.id}`}>
+                      Reason for correcting {consumable.name}
+                    </Label>
+                    <Input
+                      id={`reason-${consumable.id}`}
+                      type="text"
+                      placeholder="For example, physical count"
+                      value={reasonDrafts[consumable.id] ?? ''}
+                      onChange={(event) =>
+                        setReasonDrafts((current) => ({
+                          ...current,
+                          [consumable.id]: event.target.value,
+                        }))
+                      }
+                    />
                   </div>
                   {consumable.trackingMode === 'CONTINUOUS' && (
                     <div className="flex min-h-[44px] items-center gap-2">

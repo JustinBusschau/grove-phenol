@@ -203,7 +203,7 @@ describe('ConsumablesService', () => {
     await expect(
       service.adjustStock(
         'consumable-1',
-        { stockCount: 72 },
+        { stockCount: 72, reason: 'Physical count' },
         clinician,
         audit
       )
@@ -214,7 +214,7 @@ describe('ConsumablesService', () => {
         userId: clinician.id,
         action: 'ADJUST_CONSUMABLE_STOCK',
         oldValues: { stockCount: 100 },
-        newValues: { stockCount: 72 },
+        newValues: { stockCount: 72, reason: 'Physical count' },
       }),
     });
   });
@@ -347,7 +347,12 @@ describe('ConsumablesService', () => {
     prismaMocks.consumable.findUnique.mockResolvedValue(null);
 
     await expect(
-      service.adjustStock('missing', { stockCount: 1 }, clinician, audit)
+      service.adjustStock(
+        'missing',
+        { stockCount: 1, reason: 'Physical count' },
+        clinician,
+        audit
+      )
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
