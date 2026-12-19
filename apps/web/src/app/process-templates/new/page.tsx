@@ -95,7 +95,13 @@ export default function NewProcessTemplatePage() {
   }, [push]);
 
   useEffect(() => {
-    if (!requireSession(push)) return;
+    const userData = requireSession(push);
+    if (!userData) return;
+    if (userData.role !== 'ADMIN') {
+      setLoadError('Only administrators can create process templates.');
+      setLoading(false);
+      return;
+    }
     fetchOptions();
   }, [push, fetchOptions]);
 
@@ -321,13 +327,11 @@ export default function NewProcessTemplatePage() {
         }
       />
 
-      {loadError && (
+      {loadError ? (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{loadError}</AlertDescription>
         </Alert>
-      )}
-
-      {loading ? (
+      ) : loading ? (
         <p className="text-sm text-muted-foreground">Loading medications...</p>
       ) : (
         <Card>

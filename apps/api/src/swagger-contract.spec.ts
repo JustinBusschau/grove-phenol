@@ -3,6 +3,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
+import { AvailabilityController } from './availability/availability.controller';
+import { AvailabilityService } from './availability/availability.service';
 import { ChecklistsController } from './checklists/checklists.controller';
 import { ChecklistsService } from './checklists/checklists.service';
 import { MedicationsController } from './medications/medications.controller';
@@ -24,6 +26,7 @@ describe('Swagger contract', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [
         AuthController,
+        AvailabilityController,
         ChecklistsController,
         MedicationsController,
         PatientsController,
@@ -32,6 +35,7 @@ describe('Swagger contract', () => {
       ],
       providers: [
         { provide: AuthService, useValue: { login: jest.fn() } },
+        { provide: AvailabilityService, useValue: {} },
         { provide: ChecklistsService, useValue: {} },
         { provide: MedicationsService, useValue: {} },
         { provide: PatientsService, useValue: {} },
@@ -129,6 +133,16 @@ describe('Swagger contract', () => {
     expect(createMedication.required).toEqual(
       expect.arrayContaining(['name', 'concentration', 'unit'])
     );
+  });
+
+  it('documents the public wake and keepalive routes', () => {
+    expect(document.paths['/availability/wake']?.post?.security).toBeUndefined();
+    expect(
+      document.paths['/availability/keepalive']?.post?.security
+    ).toBeUndefined();
+    expect(
+      Object.keys(document.paths['/availability/wake']?.post?.responses ?? {})
+    ).toEqual(expect.arrayContaining(['200', '503']));
   });
 
   it('documents login validation and credential errors', () => {

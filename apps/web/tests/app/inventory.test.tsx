@@ -315,6 +315,9 @@ describe('inventory page', () => {
       /stock count for immunoglobulin lot ph-123q/i
     );
     expect(stock).toHaveValue(2);
+    expect(
+      screen.queryByRole('link', { name: /manage lots and deliveries/i })
+    ).not.toBeInTheDocument();
     fireEvent.change(stock, { target: { value: '1' } });
     fireEvent.change(
       screen.getByLabelText(/reason for correcting immunoglobulin lot ph-123q/i),
@@ -336,6 +339,22 @@ describe('inventory page', () => {
         /stock for immunoglobulin lot ph-123q corrected/i
       )
     ).toBeInTheDocument();
+  });
+
+  it('links admins to manage lots and deliveries from a vial lot', async () => {
+    mockedGetUser.mockReturnValue({ ...clinician, role: 'ADMIN' });
+    render(<InventoryPage />);
+    await screen.findByText('Immunoglobulin');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /correct stock for immunoglobulin lot ph-123q/i,
+      })
+    );
+
+    expect(
+      screen.getByRole('link', { name: /manage lots and deliveries/i })
+    ).toHaveAttribute('href', '/medications/edit?medication=medication-1');
   });
 
   it('increases a medication lot count by marking an unavailable vial available', async () => {

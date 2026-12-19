@@ -4,6 +4,9 @@ import {
   DEFAULT_RATE_LIMIT_MAX,
   DEFAULT_RATE_LIMIT_MAX_KEYS,
   DEFAULT_RATE_LIMIT_WINDOW_MS,
+  DEFAULT_WORK_SESSION_HEARTBEAT_MS,
+  DEFAULT_WORK_SESSION_KEEPALIVE_MS,
+  DEFAULT_WORK_SESSION_SLEEP_AFTER_MS,
   areWorkflowRoutesEnabled,
   isProduction,
   isSwaggerEnabled,
@@ -232,6 +235,30 @@ describe('validateEnvironment', () => {
         100_000
       )
     ).toBe(DEFAULT_RATE_LIMIT_MAX_KEYS);
+    expect(
+      parsePositiveInteger(
+        {},
+        'WORK_SESSION_KEEPALIVE_MS',
+        DEFAULT_WORK_SESSION_KEEPALIVE_MS,
+        86_400_000
+      )
+    ).toBe(DEFAULT_WORK_SESSION_KEEPALIVE_MS);
+    expect(
+      parsePositiveInteger(
+        {},
+        'WORK_SESSION_HEARTBEAT_MS',
+        DEFAULT_WORK_SESSION_HEARTBEAT_MS,
+        3_600_000
+      )
+    ).toBe(DEFAULT_WORK_SESSION_HEARTBEAT_MS);
+    expect(
+      parsePositiveInteger(
+        {},
+        'WORK_SESSION_SLEEP_AFTER_MS',
+        DEFAULT_WORK_SESSION_SLEEP_AFTER_MS,
+        3_600_000
+      )
+    ).toBe(DEFAULT_WORK_SESSION_SLEEP_AFTER_MS);
   });
 
   it('accepts valid rate-limit configuration', () => {
@@ -242,6 +269,9 @@ describe('validateEnvironment', () => {
       LOGIN_RATE_LIMIT_WINDOW_MS: '60000',
       LOGIN_RATE_LIMIT_MAX: '2',
       RATE_LIMIT_MAX_KEYS: '50',
+      WORK_SESSION_KEEPALIVE_MS: '1000',
+      WORK_SESSION_HEARTBEAT_MS: '500',
+      WORK_SESSION_SLEEP_AFTER_MS: '2000',
     };
 
     expect(validateEnvironment(config)).toBe(config);
@@ -258,6 +288,21 @@ describe('validateEnvironment', () => {
       'RATE_LIMIT_MAX_KEYS',
       '100001',
       'RATE_LIMIT_MAX_KEYS must not exceed 100000',
+    ],
+    [
+      'WORK_SESSION_KEEPALIVE_MS',
+      '0',
+      'WORK_SESSION_KEEPALIVE_MS must be a positive integer',
+    ],
+    [
+      'WORK_SESSION_HEARTBEAT_MS',
+      '3600001',
+      'WORK_SESSION_HEARTBEAT_MS must not exceed 3600000',
+    ],
+    [
+      'WORK_SESSION_SLEEP_AFTER_MS',
+      '1.5',
+      'WORK_SESSION_SLEEP_AFTER_MS must be a positive integer',
     ],
   ])('rejects invalid %s', (name, value, message) => {
     expect(() => validateEnvironment({ ...validBase, [name]: value })).toThrow(

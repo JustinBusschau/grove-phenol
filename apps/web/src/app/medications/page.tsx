@@ -79,12 +79,14 @@ export default function MedicationsPage() {
         title="Medications"
         description="Active medications available for process templates. Deactivated medications are hidden."
         actions={
-          <Button asChild>
-            <Link href="/medications/new">
-              <Plus aria-hidden="true" />
-              New medication
-            </Link>
-          </Button>
+          isAdmin && (
+            <Button asChild>
+              <Link href="/medications/new">
+                <Plus aria-hidden="true" />
+                New medication
+              </Link>
+            </Button>
+          )
         }
       />
 
@@ -134,24 +136,26 @@ export default function MedicationsPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-t pt-3">
-                  <Button asChild variant="outline" size="sm">
-                    <Link
-                      href={`/medications/edit?medication=${encodeURIComponent(
-                        med.id
-                      )}`}
-                    >
-                      Edit
-                    </Link>
-                  </Button>
                   {isAdmin && (
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => void handleDeactivate(med.id)}
-                    >
-                      Deactivate
-                    </Button>
+                    <>
+                      <Button asChild variant="outline" size="sm">
+                        <Link
+                          href={`/medications/edit?medication=${encodeURIComponent(
+                            med.id
+                          )}`}
+                        >
+                          Edit
+                        </Link>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => void handleDeactivate(med.id)}
+                      >
+                        Deactivate
+                      </Button>
+                    </>
                   )}
                 </div>
               </CardContent>

@@ -268,6 +268,23 @@ describe('process template pages', () => {
       expect(
         screen.queryByRole('button', { name: /^archive$/i })
       ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('link', { name: /new process template/i })
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows admins a new-template link and the empty-state link', async () => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+      mockedApiRequest.mockResolvedValue([]);
+
+      render(<ProcessTemplatesPage />);
+
+      expect(
+        await screen.findByRole('link', { name: /new process template/i })
+      ).toHaveAttribute('href', '/process-templates/new');
+      expect(
+        screen.getByRole('link', { name: /create a process template/i })
+      ).toHaveAttribute('href', '/process-templates/new');
     });
 
     it('shows admins an edit link and archive action for active templates', async () => {
@@ -383,6 +400,9 @@ describe('process template pages', () => {
       expect(
         await screen.findByText(/no active process templates found/i)
       ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('link', { name: /create a process template/i })
+      ).not.toBeInTheDocument();
       unmount();
 
       jest.clearAllMocks();
@@ -938,6 +958,22 @@ describe('process template pages', () => {
   });
 
   describe('NewProcessTemplatePage', () => {
+    beforeEach(() => {
+      mockedGetUser.mockReturnValue({ ...user, role: 'ADMIN' });
+    });
+
+    it('blocks template creation for non-admin users', async () => {
+      mockedGetUser.mockReturnValue(user);
+
+      render(<NewProcessTemplatePage />);
+
+      expect(
+        await screen.findByText(/only administrators can create process templates/i)
+      ).toBeInTheDocument();
+      expect(mockedApiRequest).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText(/^name$/i)).not.toBeInTheDocument();
+    });
+
     it('redirects unauthenticated visitors and clears inconsistent auth state', () => {
       mockedIsAuthenticated.mockReturnValue(false);
       const { unmount } = render(<NewProcessTemplatePage />);

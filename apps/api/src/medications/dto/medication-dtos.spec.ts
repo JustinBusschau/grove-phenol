@@ -117,14 +117,27 @@ describe('Medication DTOs', () => {
   it('accepts only boolean vial availability updates', async () => {
     await expect(
       validate(
-        plainToInstance(UpdateMedicationStockVialDto, { isAvailable: false })
+        plainToInstance(UpdateMedicationStockVialDto, {
+          isAvailable: false,
+          reason: 'Damaged during stock take',
+        })
       )
     ).resolves.toHaveLength(0);
 
     const errors = await validate(
-      plainToInstance(UpdateMedicationStockVialDto, { isAvailable: 'false' })
+      plainToInstance(UpdateMedicationStockVialDto, {
+        isAvailable: 'false',
+        reason: 'Damaged during stock take',
+      })
     );
     expect(errors.map((error) => error.property)).toContain('isAvailable');
+  });
+
+  it('requires a reason for a vial availability correction', async () => {
+    const errors = await validate(
+      plainToInstance(UpdateMedicationStockVialDto, { isAvailable: false })
+    );
+    expect(errors.map((error) => error.property)).toContain('reason');
   });
 
   it('accepts a vial availability correction reason', async () => {

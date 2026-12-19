@@ -105,6 +105,8 @@ function EditMedication() {
   const [submitError, setSubmitError] = useState('');
   const [variantError, setVariantError] = useState('');
   const [stockError, setStockError] = useState('');
+  const [stockReason, setStockReason] = useState('');
+  const [vialError, setVialError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const { push } = useRouter();
@@ -142,6 +144,11 @@ function EditMedication() {
     const userData = requireSession(push);
     if (!userData) return;
     setIsAdmin(userData.role === 'ADMIN');
+    if (userData.role !== 'ADMIN') {
+      setLoadError('Only administrators can edit medications.');
+      setLoading(false);
+      return;
+    }
     if (!medicationId) {
       setLoadError('No medication selected.');
       setLoading(false);
@@ -339,19 +346,25 @@ function EditMedication() {
     isAvailable: boolean
   ) => {
     if (!medicationId) return;
-    setStockError('');
+    const reason = stockReason.trim();
+    if (!reason) {
+      setVialError('A reason is required to correct stock.');
+      return;
+    }
+    setVialError('');
     try {
       await apiRequest(
         `/medications/${encodeURIComponent(medicationId)}/stock-vials/${encodeURIComponent(vialId)}`,
-        { method: 'PUT', body: { isAvailable } }
+        { method: 'PUT', body: { isAvailable, reason } }
       );
+      setStockReason('');
       await fetchMedication();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         push(SESSION_EXPIRED_PATH);
         return;
       }
-      setStockError(getErrorMessage(error, 'Unable to update stock vial'));
+      setVialError(getErrorMessage(error, 'Unable to update stock vial'));
     }
   };
 
@@ -370,13 +383,12 @@ function EditMedication() {
         }
       />
 
-      {loadError && (
+      {loadError ? (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{loadError}</AlertDescription>
         </Alert>
-      )}
-
-      <Card className="mb-4">
+      ) : (
+        <Card className="mb-4">
         <CardContent className="pt-4 sm:pt-6">
           {loading ? (
             <p className="text-center text-sm text-muted-foreground">
@@ -449,6 +461,7 @@ function EditMedication() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {!loading && !loadError && (
         <>
@@ -694,6 +707,28 @@ function EditMedication() {
               <CardTitle>Available stock vials</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {vialError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{vialError}</AlertDescription>
+                </Alert>
+              )}
+              {availableVials.length > 0 && (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="stock-vial-reason">
+                    Reason for stock correction
+                  </Label>
+                  <Input
+                    id="stock-vial-reason"
+                    type="text"
+                    placeholder="For example, damaged vial"
+                    value={stockReason}
+                    onChange={(e) => setStockReason(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Record an operational reason, not patient details.
+                  </p>
+                </div>
+              )}
               {availableVials.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No available vials in stock.

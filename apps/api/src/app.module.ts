@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
+import { AvailabilityModule } from './availability/availability.module';
 import { HealthModule } from './health/health.module';
 import { validateEnvironment } from './config/environment';
 import { RateLimitMiddleware } from './common/rate-limit/rate-limit.middleware';
@@ -19,6 +20,7 @@ const workflowModules = workflowModulesFor();
     }),
     PrismaModule,
     AuthModule,
+    AvailabilityModule,
     HealthModule,
     ...workflowModules,
   ],

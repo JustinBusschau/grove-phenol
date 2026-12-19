@@ -27,11 +27,16 @@ export default function NewMedicationPage() {
   const [unit, setUnit] = useState('');
   const [formError, setFormError] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { push } = useRouter();
 
   useEffect(() => {
-    requireSession(push);
+    const userData = requireSession(push);
+    if (!userData) return;
+    if (userData.role !== 'ADMIN') {
+      setLoadError('Only administrators can add medications.');
+    }
   }, [push]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -81,7 +86,12 @@ export default function NewMedicationPage() {
         }
       />
 
-      <Card>
+      {loadError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      ) : (
+        <Card>
         <form onSubmit={handleSubmit}>
           <CardContent className="space-y-4 pt-4 sm:pt-6">
             {formError && (
@@ -146,6 +156,7 @@ export default function NewMedicationPage() {
           </CardFooter>
         </form>
       </Card>
+      )}
     </div>
   );
 }

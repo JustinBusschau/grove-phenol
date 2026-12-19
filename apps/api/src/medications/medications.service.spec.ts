@@ -615,7 +615,7 @@ describe('MedicationsService', () => {
         service.updateStockVial(
           'med-1',
           'vial-1',
-          { isAvailable: false },
+          { isAvailable: false, reason: 'Damaged stock' },
           clinician,
           audit
         )
@@ -668,7 +668,7 @@ describe('MedicationsService', () => {
         service.updateStockVial(
           'med-1',
           'vial-1',
-          { isAvailable: true },
+          { isAvailable: true, reason: 'Correcting a stock take error' },
           clinician,
           audit
         )
@@ -682,7 +682,7 @@ describe('MedicationsService', () => {
         service.updateStockVial(
           'med-1',
           'missing',
-          { isAvailable: false },
+          { isAvailable: false, reason: 'Damaged stock' },
           clinician,
           audit
         )

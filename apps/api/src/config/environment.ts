@@ -11,6 +11,12 @@ export const DEFAULT_RATE_LIMIT_MAX = 100;
 export const DEFAULT_LOGIN_RATE_LIMIT_WINDOW_MS = 900_000;
 export const DEFAULT_LOGIN_RATE_LIMIT_MAX = 10;
 export const DEFAULT_RATE_LIMIT_MAX_KEYS = 10_000;
+export const DEFAULT_WORK_SESSION_KEEPALIVE_MS = 90 * 60 * 1000;
+export const DEFAULT_WORK_SESSION_HEARTBEAT_MS = 5 * 60 * 1000;
+export const DEFAULT_WORK_SESSION_SLEEP_AFTER_MS = 15 * 60 * 1000;
+const MAX_WORK_SESSION_KEEPALIVE_MS = 86_400_000;
+const MAX_WORK_SESSION_HEARTBEAT_MS = 3_600_000;
+const MAX_WORK_SESSION_SLEEP_AFTER_MS = 3_600_000;
 
 /** Number of reverse proxies Express may trust when resolving req.ip. */
 export function parseTrustProxyHops(
@@ -143,6 +149,24 @@ export function validateEnvironment(
     'RATE_LIMIT_MAX_KEYS',
     DEFAULT_RATE_LIMIT_MAX_KEYS,
     100_000
+  );
+  parsePositiveInteger(
+    config,
+    'WORK_SESSION_KEEPALIVE_MS',
+    DEFAULT_WORK_SESSION_KEEPALIVE_MS,
+    MAX_WORK_SESSION_KEEPALIVE_MS
+  );
+  parsePositiveInteger(
+    config,
+    'WORK_SESSION_HEARTBEAT_MS',
+    DEFAULT_WORK_SESSION_HEARTBEAT_MS,
+    MAX_WORK_SESSION_HEARTBEAT_MS
+  );
+  parsePositiveInteger(
+    config,
+    'WORK_SESSION_SLEEP_AFTER_MS',
+    DEFAULT_WORK_SESSION_SLEEP_AFTER_MS,
+    MAX_WORK_SESSION_SLEEP_AFTER_MS
   );
 
   const jwtSecret = String(config.JWT_SECRET);

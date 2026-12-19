@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { useWorkSession } from '@/components/WorkSessionProvider'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -25,6 +26,7 @@ export default function LoginPage() {
     new URLSearchParams(window.location.search).has('expired')
   )
   const router = useRouter()
+  const { session, wake, isWaking, error: wakeError } = useWorkSession()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -92,6 +94,32 @@ export default function LoginPage() {
               {isLoading ? 'Logging in...' : 'Login'}
             </Button>
           </form>
+
+          <div className="space-y-2 border-t pt-4">
+            <button
+              type="button"
+              disabled={isWaking}
+              className="text-sm font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50"
+              onClick={() => void wake()}
+            >
+              {isWaking ? 'Waking the system...' : 'Start work session'}
+            </button>
+            <p className="text-xs text-muted-foreground">
+              Wakes the API and database before login. The system stays
+              responsive for up to 90 minutes, then sleeps after 15 minutes
+              with no activity.
+            </p>
+            {session && (
+              <p className="text-xs text-muted-foreground">
+                System active until {session.keepAliveUntil}.
+              </p>
+            )}
+            {wakeError && (
+              <Alert variant="destructive">
+                <AlertDescription>{wakeError}</AlertDescription>
+              </Alert>
+            )}
+          </div>
         </CardContent>
       </Card>
     </div>
