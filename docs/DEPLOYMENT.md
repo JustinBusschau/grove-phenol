@@ -41,11 +41,7 @@ API_URL=https://phenol-api.onrender.com bash scripts/warm-api.sh
 
 `GET /health/warm` makes one `SELECT 1` and returns `{ "status": "warmed", "checks": { "api": true, "database": true } }`. It is unauthenticated, rate-limited and does not write data or return connection details. The helper allows up to five minutes by default; override with `WARM_TIMEOUT_SECONDS` if needed.
 
-For predictable sessions, schedule the helper shortly before use, for example weekday 09:25 for 09:30 treatments:
-
-```cron
-25 9 * * 1-5 API_URL=https://phenol-api.onrender.com /path/to/warm-api.sh
-```
+For interactive MVP sessions, the web app now provides an on-demand alternative. Select **Start work session** under the login form to wake the API and database, then the browser sends a heartbeat every five minutes for a shared 90-minute window. Render's existing 15-minute idle spin-down provides scale-to-zero when the window ends and nobody is active. See [On-demand availability](ON_DEMAND_AVAILABILITY.md). The manual helper above remains available for operational checks, but no fixed warm-up schedule is configured.
 
 Only `/health` and `/health/live` are exempt from rate limiting. `/health/ready` and `/health/warm` are throttled because they wake Neon. Warm-up does not warm caches or static files: Cloudflare Pages serves the web app statically and the API has no cache. Callers should still allow about a minute for the first usable request after idle and retry once if needed.
 

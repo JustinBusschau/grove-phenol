@@ -56,8 +56,8 @@ Ask before running dependency installs or upgrades, database resets, deploy scri
 
 - Static web is live at `https://grove-phenol.pages.dev`.
 - API health and auth are live at `https://phenol-api.onrender.com`.
-- Workflow routes (`/users`, `/medications`, `/patients`, `/process-templates` and `/checklists`) are omitted in production until workflow exposure is explicitly approved.
-- Render Free sleeps after 15 idle minutes. For a planned session, run `API_URL=https://phenol-api.onrender.com bash scripts/warm-api.sh`; it wakes the API and Neon with one read-only `SELECT 1`.
+- Workflow routes (`/users`, `/medications`, `/patients`, `/process-templates` and `/checklists`) are registered in production because the Render blueprint sets `ENABLE_WORKFLOW_ROUTES=true` for internal MVP testing.
+- Render Free sleeps after 15 idle minutes. Select **Start work session** under the login form before work. It wakes the API and Neon and starts a shared 90-minute window with five-minute heartbeats. For a manual operational check, run `API_URL=https://phenol-api.onrender.com bash scripts/warm-api.sh`.
 - The managed Neon backup/restore rehearsal is still a human-owned gate before exposure.
 
 ## Documentation
@@ -65,6 +65,7 @@ Ask before running dependency installs or upgrades, database resets, deploy scri
 - [Deployment, CI gates and warm-up](docs/DEPLOYMENT.md)
 - [Backup and restore runbook](docs/BACKUP_RESTORE.md)
 - [Free hosting decision](docs/FREE_HOSTING_DECISION.md)
+- [On-demand availability](docs/ON_DEMAND_AVAILABILITY.md)
 - [Repository conventions and gotchas](AGENTS.md)
 - [API conventions](apps/api/AGENTS.md)
 - [Web conventions](apps/web/AGENTS.md)

@@ -30,7 +30,7 @@ There is no repository format script. Prettier configuration exists in `.prettie
 ## Project layout
 
 - `apps/web`: Next.js App Router pages under `src/app`, components under `src/components`, auth helpers under `src/lib`, Jest tests under `tests`.
-- `apps/api`: NestJS modules for `auth`, `checklists`, `medications`, `patients`, `process-templates`, `users` and `health`; `common/prisma` owns `PrismaService`; `prisma/` holds the schema, migrations, seed and generated client configuration.
+- `apps/api`: NestJS modules for `auth`, `availability`, `checklists`, `medications`, `patients`, `process-templates`, `users` and `health`; `common/prisma` owns `PrismaService`; `prisma/` holds the schema, migrations, seed and generated client configuration.
 - `packages/config`: shared TypeScript configs (`base.json`, `nextjs.json`).
 - `packages/types`: shared interfaces; note that the API and web apps mostly define their own local types.
 - `infra/docker`: production and development Dockerfiles for both apps. There is no `infra/terraform` directory even though CI and docs refer to it.
